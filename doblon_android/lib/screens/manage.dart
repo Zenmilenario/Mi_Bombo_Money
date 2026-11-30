@@ -603,3 +603,142 @@ Future<int> postDue(FinanceRepository repository) async {
   await repository.apply(op);
   return inserted;
 }
+
+/// One due date of a periodic movement, opened from Don Bigotes' notice «Cargo previsto»: what it is (amount, date,
+/// accounts, category), whether it is still pending or already has its movement, and what can be done with it —
+/// record it, reconcile it with a movement already there, skip it, or edit the whole rule. Opening it changes
+/// nothing; a rule deleted, or a due date already dealt with, is said.
+class RecurringDueScreen extends StatelessWidget {
+  const RecurringDueScreen({super.key, required this.repository, required this.ruleId, required this.due, this.openMovement});
+  final FinanceRepository repository;
+  final String ruleId;
+  final DateTime due;
+
+  /// Opens a movement's detail (the app's own screen, passed in so this file does not depend on it).
+  final void Function(BuildContext context, String transactionId)? openMovement;
+
+  @override
+  Widget build(BuildContext context) => _Managed(
+        repository: repository,
+        title: 'Cargo previsto',
+        builder: (context, data) {
+          final rule = data.recurringMovements.where((r) => r.id == ruleId).firstOrNull;
+          final hint = Theme.of(context).hintColor;
+          if (rule == null) {
+            return [
+              const Card(
+                  child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('Este cargo programado ya no existe: se borró. El aviso desaparece; no queda nada pendiente.'),
+              )),
+            ];
+          }
+          final pulso = Pulso.of(context);
+          final format = DateFormat("EEEE d 'de' MMMM", 'es');
+          final state = occurrenceState(data, rule, due);
+          final transfer = rule.type == TransactionType.transfer;
+          final color = transfer ? pulso.savings : (rule.type.countsAsIncome ? pulso.income : pulso.expense);
+          final source = data.account(rule.sourceAccountId), destination = data.account(rule.destinationAccountId);
+          final kind = switch (rule.type) {
+            TransactionType.income || TransactionType.interest => 'Ingreso',
+            TransactionType.transfer => 'Transferencia',
+            _ => 'Gasto',
+          };
+          final status = state.recorded != null
+              ? 'Ya registrado'
+              : !state.pending
+                  ? (rule.isActive ? 'Ya no está pendiente: se omitió o pasó al siguiente' : 'Inactivo: no se va a registrar')
+                  : (due.isBefore(DateTime.now()) ? 'Vencido, sin registrar' : 'Pendiente');
+          Widget row(String label, String value) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SizedBox(width: 110, child: Text(label, style: TextStyle(color: hint))),
+                  Expanded(child: Text(value, style: const TextStyle(fontWeight: FontWeight.w600))),
+                ]),
+              );
+          Future<void> act(Operation? op, String done) async {
+            if (op == null) return;
+            await repository.apply(op);
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
+          }
+
+          return [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    RowGlyph(icon: transfer ? Icons.swap_horiz : Icons.repeat, tint: color),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(rule.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+                  ]),
+                  const SizedBox(height: 10),
+                  Text(transfer ? money(rule.amountMinor) : money(rule.type.countsAsIncome ? rule.amountMinor : -rule.amountMinor, signed: true),
+                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: color)),
+                  const SizedBox(height: 8),
+                  row('Tipo', kind),
+                  row('Vencimiento', format.format(due)),
+                  row('Estado', status),
+                  row(transfer ? 'Desde' : 'Cuenta', source?.name ?? 'Sin cuenta'),
+                  if (transfer) row('A', destination?.name ?? 'Sin cuenta'),
+                  if (!transfer) row('Categoría', data.category(rule.categoryId)?.name ?? 'Sin categoría'),
+                  row('Se repite', '${rule.frequency.title}${rule.isActive ? '' : ' (inactivo)'}'),
+                  if (rule.postsAutomatically == true) row('Se apunta solo', 'Sí, al abrir la app (no en cuentas conectadas al banco)'),
+                ]),
+              ),
+            ),
+            if (state.recorded case final t?) ...[
+              const SectionTitle('Su movimiento'),
+              Card(
+                child: ListTile(
+                  title: Text(listTitle(t.descriptionText, isBanking: t.isBanking)),
+                  subtitle: Text('${DateFormat('d MMM', 'es').format(t.date)} · ${data.account(t.sourceAccountId)?.name ?? ''}'),
+                  trailing: Text(money(t.amountMinor)),
+                  onTap: openMovement == null ? null : () => openMovement!(context, t.id),
+                ),
+              ),
+            ],
+            if (state.pending) ...[
+              if (state.candidates.isNotEmpty) ...[
+                const SectionTitle('¿Ya está en tus movimientos?'),
+                Card(
+                  child: Column(children: [
+                    for (final t in state.candidates)
+                      ListTile(
+                        title: Text(listTitle(t.descriptionText, isBanking: t.isBanking)),
+                        subtitle: Text('${DateFormat('d MMM', 'es').format(t.date)} · ${data.account(t.sourceAccountId)?.name ?? ''} · ${money(t.amountMinor)}'),
+                        trailing: TextButton(
+                          onPressed: () => act(linkOccurrenceOperation(rule, t, due, DateTime.now()), 'Vinculado: ese movimiento es este cargo.'),
+                          child: const Text('Es este'),
+                        ),
+                      ),
+                  ]),
+                ),
+              ],
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: () => act(recordOccurrenceOperation(rule, due, DateTime.now()), 'Registrado.'),
+                icon: const Icon(Icons.check),
+                label: Text(state.candidates.isEmpty ? 'Registrar que se ha hecho' : 'No está: registrarlo'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => act(skipOccurrenceOperation(rule, due, DateTime.now()), 'Este vencimiento queda omitido; sigue el siguiente.'),
+                icon: const Icon(Icons.event_busy),
+                label: const Text('Esta vez no se hace (omitir)'),
+              ),
+            ],
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () => _open(context, RecurringFormScreen(repository: repository, editing: rule)),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Editar o desactivar el cargo programado'),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('Abrir este aviso no registra nada: solo lo hacen los botones de arriba.', style: TextStyle(fontSize: 12, color: hint)),
+            ),
+          ];
+        },
+      );
+}

@@ -541,19 +541,37 @@ const _concepts = {
   'luz': 'Luz', 'agua': 'Agua', 'internet': 'Internet', 'gimnasio': 'Gimnasio', 'seguro': 'Seguro',
 };
 
-/// Category hints: words of a concept, the stems of category names they suggest, and whether the suggestion is
-/// clear enough to propose (a fuel station sells more than fuel: it is asked, not assumed).
-const _hints = <(List<String>, List<String>, bool)>[
-  (['gasolina', 'gasoil', 'diesel', 'combustible', 'repost*'], ['combust', 'gasolin', 'carbur'], true),
-  (['gasolinera', 'repsol', 'cepsa', 'galp', 'shell', 'petronor'], ['combust', 'gasolin', 'carbur'], false),
-  (['cena', 'comida', 'restaurante', 'almuerzo', 'tapas', 'desayuno', 'cafe', 'copas'], ['restaur', 'hostel', 'comer fuera', 'bares'], true),
-  (['supermercado', 'super', 'mercadona', 'carrefour', 'lidl', 'alcampo', 'eroski', 'aldi'], ['supermerc', 'alimenta', 'comestib'], true),
-  (['farmacia'], ['farmac', 'salud'], true),
-  (['taxi', 'uber', 'cabify', 'metro', 'autobus', 'tren', 'renfe'], ['transport', 'taxi', 'movilidad'], true),
-  (['parking', 'aparcamiento'], ['aparc', 'parking', 'vehicul', 'coche'], true),
-  (['ropa', 'zapatos', 'zapatillas'], ['ropa', 'moda', 'vestim'], true),
-  (['cine', 'teatro', 'concierto'], ['ocio', 'cine', 'entreten'], true),
-  (['nomina', 'sueldo', 'salario'], ['nomina', 'salario', 'sueldo'], true),
+/// Category hints: what everyday things are, as words of a concept and the stems of the category names that fit
+/// them (their «definitions»), whether the suggestion is clear enough to propose (a fuel station sells more than
+/// fuel: it is asked, not assumed), and broader stems used only when no specific category exists («un ordenador»:
+/// Tecnología if the person has it, otherwise Compras). Only the person's own categories are ever proposed.
+const _hints = <(List<String>, List<String>, bool, List<String>)>[
+  (['gasolina', 'gasoil', 'diesel', 'combustible', 'repost*'], ['combust', 'gasolin', 'carbur'], true, []),
+  (['gasolinera', 'repsol', 'cepsa', 'galp', 'shell', 'petronor'], ['combust', 'gasolin', 'carbur'], false, []),
+  (['cena', 'comida', 'restaurante', 'almuerzo', 'tapas', 'desayuno', 'cafe', 'copas'], ['restaur', 'hostel', 'comer fuera', 'bares'], true, []),
+  (['supermercado', 'super', 'mercadona', 'carrefour', 'lidl', 'alcampo', 'eroski', 'aldi'], ['supermerc', 'alimenta', 'comestib'], true, []),
+  (['farmacia'], ['farmac', 'salud'], true, []),
+  (['taxi', 'uber', 'cabify', 'metro', 'autobus', 'tren', 'renfe'], ['transport', 'taxi', 'movilidad'], true, []),
+  (['parking', 'aparcamiento'], ['aparc', 'parking', 'vehicul', 'coche'], true, []),
+  (['ropa', 'zapatos', 'zapatillas', 'abrigo', 'chaqueta', 'pantalon*', 'camiseta*', 'vestido'], ['ropa', 'moda', 'vestim'], true, ['compra']),
+  (['cine', 'teatro', 'concierto', 'videojuego*', 'museo'], ['ocio', 'cine', 'entreten'], true, []),
+  (['nomina', 'sueldo', 'salario'], ['nomina', 'salario', 'sueldo'], true, []),
+  (['internet', 'fibra', 'adsl', 'operador', 'recarga', 'vodafone', 'movistar', 'orange', 'yoigo', 'digi'], ['internet', 'telefon', 'movil', 'telecom'], true, []),
+  (['ordenador*', 'portatil*', 'pc', 'movil', 'smartphone', 'tablet', 'ipad', 'iphone', 'macbook', 'televisor', 'tele', 'auriculares', 'consola',
+    'impresora', 'monitor', 'teclado', 'raton', 'camara', 'smartwatch', 'electronica', 'informatica'], ['tecnolog', 'electron', 'informat'], true, ['compra']),
+  (['sofa', 'mueble*', 'lavadora', 'nevera', 'frigorifico', 'colchon', 'lampara', 'ikea', 'microondas', 'aspiradora', 'electrodomestico*', 'armario',
+    'estanteria', 'sillas'], ['mueble', 'decorac', 'menaje'], true, ['hogar', 'casa', 'compra']),
+  (['medico', 'dentista', 'clinica', 'hospital', 'analisis', 'optica', 'gafas', 'fisio*', 'psicolog*'], ['salud', 'medic', 'sanidad'], true, []),
+  (['matricula', 'curso', 'libro*', 'academia', 'universidad', 'colegio', 'clases', 'master'], ['educa', 'formac', 'estudio'], true, []),
+  (['veterinario', 'pienso', 'perro', 'gato', 'mascota*'], ['mascota', 'animal'], true, []),
+  (['hotel', 'vuelo', 'avion', 'airbnb', 'hostal', 'vacaciones'], ['viaje', 'vacacion'], true, []),
+  (['regalo*', 'cumpleanos'], ['regalo'], true, ['compra']),
+  (['gimnasio', 'deporte', 'padel', 'futbol', 'piscina'], ['deport', 'gimnas'], true, []),
+  (['netflix', 'spotify', 'suscripcion*', 'hbo', 'disney'], ['suscrip'], true, []),
+  (['seguro', 'poliza', 'aseguradora'], ['seguro'], true, []),
+  (['alquiler', 'hipoteca', 'comunidad', 'arrendamiento'], ['vivienda', 'alquiler', 'hipoteca'], true, []),
+  (['luz', 'electricidad', 'gas', 'agua'], ['suministro', 'servicios del hogar', 'energia', 'luz'], true, []),
+  (['prestamo', 'credito', 'financiacion'], ['prestamo', 'financ', 'deuda'], true, []),
 ];
 
 /// The concept of a movement: a known everyday word, or what follows «en», «de» or «para» (not an account, a date
@@ -588,14 +606,24 @@ String? extractConcept(String text, Finances data) {
   return null;
 }
 
+/// What a sentence says a movement is: what follows «es», «era», «fue»… («el cargo de 120 € es una chaqueta de
+/// invierno» → «una chaqueta de invierno»). Null when it does not say what it is.
+String? explanationOf(String text) {
+  final m = RegExp(r'(?:^|\s)(?:es|era|fue|son|eran|seria|sería|corresponde a|se trata de)\s+(.+?)[\s.!?]*$', caseSensitive: false).firstMatch(text);
+  final said = m?.group(1)?.trim();
+  return said == null || wordsOf(said).isEmpty ? null : said;
+}
+
 /// Categories a concept suggests among the person's own (never invented), and whether it is clear.
 (List<Category>, bool) hintedCategories(String concept, Finances data, bool Function(Category) fits) {
   final words = wordsOf(concept);
   bool exact(List<String> keys) => words.any((w) => keys.any((k) => k.endsWith('*') ? w.startsWith(k.substring(0, k.length - 1)) : w == k));
   final hint = _hints.where((h) => exact(h.$1)).firstOrNull ?? _hints.where((h) => _any(words, h.$1)).firstOrNull;
-  for (final (_, stems, clear) in [if (hint != null) hint]) {
-    final found = data.categories.where((c) => !c.isArchived && fits(c) && stems.any((s) => plainText(c.name).contains(s))).toList();
-    if (found.isNotEmpty) return (found, clear && found.length == 1);
+  for (final (_, stems, clear, broader) in [if (hint != null) hint]) {
+    for (final tier in [stems, broader]) {
+      final found = data.categories.where((c) => !c.isArchived && fits(c) && tier.any((s) => plainText(c.name).contains(s))).toList();
+      if (found.isNotEmpty) return (found, clear && found.length == 1);
+    }
   }
   return (const [], false);
 }
@@ -949,6 +977,13 @@ class _Draft {
   String? targetId, role;
   bool? incoming;
 
+  /// What the person says a saved movement is («la compra de un ordenador»): its category is proposed from it. It is
+  /// never written as the movement's concept unless the person asks to rename it (the bank's text is kept).
+  String? hint;
+
+  /// «La categoría» answered to «¿qué cambio?»: the category is proposed (from [hint]) or asked.
+  bool wantsCategory = false;
+
   /// The income that is the money of the loan this plan repays (linked when the plan is saved).
   String? linkIncomeId;
 
@@ -1030,6 +1065,9 @@ class AssistantSession {
   /// The last turns, for the interpreter (masked when sent), and the movements on screen («el segundo», «ese»).
   final _turns = <String>[];
   var _shownMovements = <Transaction>[];
+
+  /// The person's last sentence (a category it names is taken over a proposal).
+  String _sentence = '';
   final String Function() newId;
 
   /// The interpreter on the server (phase 2), only when the person turned it on in Ajustes. It receives
@@ -1065,6 +1103,7 @@ class AssistantSession {
   /// this device understand simple sentences, and say so.
   Future<AssistantReply> say(String text, FinanceCalculator calc, DateTime now, {int heldMinor = 0}) async {
     _remember('Persona', text);
+    _sentence = text;
     var reply = await _say(text, calc, now, heldMinor);
     reply = await _afterReply(reply, calc, now, heldMinor);
     _rememberReply(reply);
@@ -1427,6 +1466,9 @@ class AssistantSession {
   Category? _categoryFor(AssistantIntent i, TransactionType type, Finances data) {
     bool fits(Category c) => !c.isArchived && categorySupports(c, type);
     final marked = data.category(i.categoryId);
+    // The interpreter only sees categories as markers, never what they mean: one the person did not name in this
+    // sentence (or that is not among the options just offered) is a guess, and is not taken (nor its name).
+    if (marked != null && !_saidOrOffered(marked.id)) return null;
     if (marked != null && fits(marked)) return marked;
     final words = i.categoryText;
     if (words == null) return null;
@@ -1435,6 +1477,52 @@ class AssistantSession {
     final concept = extractConcept(words, data) ?? words;
     final (found, _) = hintedCategories(concept, data, fits);
     return found.length == 1 ? found.single : null;
+  }
+
+  bool _saidOrOffered(String id) {
+    final said = _namedSaid;
+    if (said == null || said.contains(id)) return true;
+    return _draft?.questionOptions.any((o) => o.$2 == id || o.$2.endsWith(':$id')) ?? false;
+  }
+
+  /// The sentence asks to rename the movement («llámalo …», «cambia el concepto», «ponle de nombre …»).
+  static bool _asksRename(Signals s) => RegExp(r'\b(concepto|llamal[oa]|llamarl[oa]|renombr\w*|nombre|descripcion|titulo)\b').hasMatch(s.plain);
+
+  /// Whether the sentence speaks of money in («el ingreso de …») or out («el cargo de …»); null when it does not say.
+  static bool? _incomingOf(Signals s) => _any(s.words, ['ingreso*', 'abono*', 'entrada*', 'recibi*', 'cobr*'])
+      ? true
+      : (_any(s.words, ['cargo*', 'gasto*', 'pago*', 'compra*', 'salida*']) ? false : null);
+
+  static bool _aboutSaved(IntentKind k) => k == IntentKind.editMovement || k == IntentKind.describeExisting;
+
+  /// The type of what a draft is about: a saved movement's own, or the one being created.
+  TransactionType _typeOf(_Draft d, Finances data) {
+    final target = data.transactions.where((t) => t.id == d.targetId).firstOrNull;
+    if (target != null) return target.type;
+    return d.kind == IntentKind.income || d.incoming == true ? TransactionType.income : TransactionType.expense;
+  }
+
+  /// The person's categories that fit what they say a movement is, best evidence first: the one named, their own
+  /// rule, their own learning (and known brands), then what the thing is («un ordenador»: technology, else
+  /// shopping). Returns them and whether the first is clear enough to propose without asking.
+  Future<(List<Category>, bool)> _explained(String? hint, String sentence, TransactionType type, Finances data) async {
+    bool fits(Category c) => !c.isArchived && categorySupports(c, type);
+    final named = namedCategory(sentence, data, fits);
+    if (hint == null || hint.trim().isEmpty) return named == null ? (const <Category>[], false) : ([named], true);
+    // A category named apart from the explanation («ponle Compras, es un ordenador») is what the person chose.
+    final inHint = named != null && namedCategory(explanationOf(sentence) ?? hint, data, fits)?.id == named.id;
+    if (named != null && !inHint) return ([named], true);
+    final rule = matchRule(hint, type, data);
+    if (rule != null && fits(rule)) return ([rule], true);
+    final learnt = propose == null ? null : await propose!(hint, type);
+    final own = learnt == null ? null : data.category(learnt.$1);
+    if (own != null && fits(own)) return ([own], true);
+    final (found, clear) = hintedCategories(hint, data, fits);
+    if (named == null) return (found, clear);
+    // A category word inside the explanation («la compra de un ordenador» says «compra») and what the thing is point
+    // to different categories: both are valid, so it is asked between them, never forced.
+    if (found.isEmpty || found.contains(named)) return ([named], true);
+    return ([...found.take(3), named], false);
   }
 
   /// The interpreter's correction applied to the open draft: only what it states changes. Returns whether anything did.
@@ -1489,7 +1577,7 @@ class AssistantSession {
     apply(i.findDate != null && i.findDate != d.findDate, () => d.findDate = i.findDate);
     apply(i.role != null && i.role != d.role, () => d.role = i.role);
     apply(i.recurring != null && i.recurring != d.recurring, () => d.recurring = i.recurring!);
-    final type = d.kind == IntentKind.income || d.incoming == true ? TransactionType.income : TransactionType.expense;
+    final type = _typeOf(d, data);
     if (i.clearCategory == true) {
       apply(d.categoryId != null || !d.categoryDecided, () {
         d.categoryId = null;
@@ -1504,9 +1592,14 @@ class AssistantSession {
         d.proposal = null;
       });
     }
-    final named = d.kind == IntentKind.expense || d.kind == IntentKind.income || d.kind == IntentKind.editMovement || d.kind == IntentKind.createRule ||
-        d.kind == IntentKind.transfer;
-    apply(named && i.concept != null && i.concept != d.concept, () => d.concept = _capital(i.concept!));
+    // What the person says a saved movement is explains it; it renames it only when they ask to.
+    if (_aboutSaved(d.kind) && i.concept != null && !(sentence != null && _asksRename(Signals(sentence, now)))) {
+      apply(i.concept != d.hint, () => d.hint = i.concept);
+    } else {
+      final named = d.kind == IntentKind.expense || d.kind == IntentKind.income || d.kind == IntentKind.editMovement || d.kind == IntentKind.createRule ||
+          d.kind == IntentKind.transfer;
+      apply(named && i.concept != null && i.concept != d.concept, () => d.concept = _capital(i.concept!));
+    }
     final purposed = d.kind == IntentKind.reserve || d.kind == IntentKind.createGoal;
     apply(purposed && i.purpose != null && i.purpose != d.purpose, () => d.purpose = _capital(i.purpose!));
     if (changed) d.pending = null;
@@ -1604,6 +1697,24 @@ class AssistantSession {
           ..findAmountMinor = i.findAmountMinor
           ..findDate = i.findDate
           ..recurring = i.recurring ?? true;
+        if (_aboutSaved(i.kind)) {
+          // What the person says a saved movement is explains it: it is not its new concept unless they ask to rename
+          // it (the bank's text is kept), and its category is proposed from it.
+          if (d.concept != null && !_asksRename(s)) {
+            d.hint = d.concept;
+            d.concept = null;
+          }
+          if (d.concept == null) d.hint ??= i.purpose ?? (s.raw.isEmpty ? null : explanationOf(s.raw) ?? extractConcept(s.raw, data));
+          // «El ingreso de 4.378 € es del préstamo» read as a change that changes nothing: it says what the movement is.
+          if (i.kind == IntentKind.editMovement && i.amountMinor == null && i.date == null && i.accountId == null && (i.categoryId == null || !_saidOrOffered(i.categoryId!)) && i.clearCategory != true) {
+            final role = i.role ?? _roleOf(s, _incomingOf(s));
+            if (role == 'loanReceived' || role == 'loanUse' || role == 'instalment') {
+              d
+                ..kind = IntentKind.describeExisting
+                ..role = role;
+            }
+          }
+        }
         if (i.kind == IntentKind.reserve || i.kind == IntentKind.createGoal) d.purpose = i.purpose == null ? null : _capital(i.purpose!);
         if (i.kind == IntentKind.createRule) d.incoming = i.scope == QueryScope.income;
         if (i.kind == IntentKind.editMovement || i.kind == IntentKind.setBudget || i.kind == IntentKind.createRule) {
@@ -1631,10 +1742,13 @@ class AssistantSession {
           d.instalmentNumber = i.instalmentNumber;
           d.planId = i.planId ?? (i.planText == null ? null : _namedPlan(i.planText!, data)?.id);
         }
-        if (i.kind == IntentKind.describeExisting) {
-          d.role = i.role ?? _roleOf(s, null);
-          d.incoming = i.scope == QueryScope.income ? true : (i.scope == QueryScope.expenses ? false : null);
+        if (d.kind == IntentKind.describeExisting) {
+          d.incoming = i.scope == QueryScope.income ? true : (i.scope == QueryScope.expenses ? false : _incomingOf(s));
+          d.role ??= i.role ?? _roleOf(s, d.incoming);
           d.date = i.date;
+          // The amount it is found by («el ingreso de 4.378 €») is the movement's, never a new one.
+          d.amountMinor ??= i.findAmountMinor;
+          d.planId = i.planId ?? (i.planText == null ? null : _namedPlan(i.planText!, data)?.id) ?? _namedPlan(s.raw, data)?.id;
         }
         // What the sentence names (an account, its bank, a card) prevails over the interpreter's pick, when the
         // interpreter read an account at all (a category word such as «inversiones» is not one).
@@ -1780,6 +1894,7 @@ class AssistantSession {
 
   /// A tapped option of the last question.
   Future<AssistantReply> choose(String value, FinanceCalculator calc, DateTime now, {int heldMinor = 0}) async {
+    _sentence = '';
     final reply = await _afterReply(await _choose(value, calc, now, heldMinor), calc, now, heldMinor);
     _rememberReply(reply);
     return reply;
@@ -1947,15 +2062,21 @@ class AssistantSession {
         final d = _draft = _Draft(kind)
           ..amountMinor = s.amountMinor
           ..date = s.date
-          ..concept = extractConcept(s.raw, data)
-          ..incoming = _any(s.words, ['ingreso*', 'abono*', 'entrada*', 'recibi*', 'cobr*'])
-              ? true
-              : (_any(s.words, ['cargo*', 'gasto*', 'pago*', 'compra*', 'salida*']) ? false : null);
+          ..incoming = _incomingOf(s);
+        // What it is explains it; it is its new concept only when the person asks to rename it.
+        final said = _asksRename(s) ? extractConcept(s.raw, data) : explanationOf(s.raw) ?? extractConcept(s.raw, data);
+        if (_asksRename(s)) {
+          d.concept = said;
+        } else {
+          d.hint = said;
+        }
         d.role = _roleOf(s, d.incoming);
+        d.planId = _namedPlan(s.raw, data)?.id;
         final named = namedAccounts(s.raw, data);
         if (named.length == 1) d.accountId = named.single.account.id;
         final category = namedCategory(s.raw, data, (_) => true);
-        if (category != null) {
+        // A category word inside what it is («la compra de …» and «Compras») is not a choice: it is weighed with the rest.
+        if (category != null && namedCategory(explanationOf(s.raw) ?? '', data, (_) => true)?.id != category.id) {
           d.categoryId = category.id;
           d.categoryDecided = true;
         }
@@ -2021,11 +2142,14 @@ class AssistantSession {
 
   InstallmentPlan? _namedPlan(String raw, Finances data) {
     final phrase = wordsOf(raw);
-    final found = [
-      for (final p in data.installmentPlans.where((p) => !p.isArchived))
-        if (_nameWords(p.name).any((w) => _mentions(phrase, w))) p
-    ];
-    return found.length == 1 ? found.single : null;
+    // The plan with most of its name said («préstamo del ordenador» is «Préstamo ordenador», not «Préstamo coche»).
+    final scored = [
+      for (final p in data.installmentPlans.where((p) => !p.isArchived)) (p, _nameWords(p.name).where((w) => _mentions(phrase, w)).length)
+    ].where((e) => e.$2 > 0).toList();
+    if (scored.isEmpty) return null;
+    final best = scored.map((e) => e.$2).reduce(math.max);
+    final top = [for (final e in scored) if (e.$2 == best) e.$1];
+    return top.length == 1 ? top.single : null;
   }
 
   bool _fill(_Draft d, PendingField field, Signals s, Finances data, DateTime now) {
@@ -2108,7 +2232,7 @@ class AssistantSession {
         if (_phrase(s.plain, ['sin categoria', 'ninguna', 'ninguno'])) {
           d.categoryId = null;
         } else {
-          final type = d.kind == IntentKind.income ? TransactionType.income : TransactionType.expense;
+          final type = _typeOf(d, data);
           final c = namedCategory(s.raw, data, (c) => categorySupports(c, type));
           if (c == null) return false;
           d.categoryId = c.id;
@@ -2130,7 +2254,10 @@ class AssistantSession {
         if (named.length != 1) return false;
         d.goalId = named.single.id;
       case PendingField.change:
-        return _update(d, s, null, data, now);
+        if (_update(d, s, null, data, now)) return true;
+        // «La categoría»: which thing to change, not its value; it is proposed or asked next.
+        if (!_any(s.words, ['categoria*'])) return false;
+        d.wantsCategory = true;
       case PendingField.loanCategory:
         if (_any(s.words, ['ninguna', 'sin', 'nada', 'no'])) {
           d.loanCategory = 'none';
@@ -2211,8 +2338,8 @@ class AssistantSession {
     }
     final accountText = namedAccounts(s.raw, data).isNotEmpty ? s.raw : i?.accountText;
     if (accountText != null && _sentenceAccount(d, accountText, data, keepCurrent: true)) changed = true;
-    if (d.kind == IntentKind.expense || d.kind == IntentKind.income) {
-      final type = d.kind == IntentKind.income ? TransactionType.income : TransactionType.expense;
+    if (d.kind == IntentKind.expense || d.kind == IntentKind.income || d.kind == IntentKind.editMovement) {
+      final type = _typeOf(d, data);
       if (_phrase(s.plain, ['sin categoria'])) {
         d.categoryId = null;
         d.categoryDecided = true;
@@ -2231,8 +2358,10 @@ class AssistantSession {
       // «ponle categoría X» names the category, not the concept.
       final concept = RegExp(r'(?:(?:ponle\s+(?:de\s+|como\s+)?)?concepto|llamalo|ponle(?!\s+(?:de\s+|la\s+|una\s+)?categoria))\s*:?\s*(.+)$')
           .firstMatch(plainText(s.raw));
-      if (concept != null) {
-        d.concept = _capital(s.raw.substring(s.raw.length - concept.group(1)!.length).trim());
+      final named = concept == null ? null : s.raw.substring(s.raw.length - concept.group(1)!.length).trim();
+      // «Ponle compras» names a category of theirs, not a concept.
+      if (named != null && namedCategory(named, data, (_) => true) == null) {
+        d.concept = _capital(named);
         changed = true;
       }
     }
@@ -2606,7 +2735,7 @@ class AssistantSession {
     if (loan && (incoming == true || _any(s.words, ['recib*', 'ingres*', 'concedi*', 'dieron', 'dio', 'abono*', 'entrada*']))) return 'loanReceived';
     if (loan && (incoming == false || _any(s.words, ['use', 'usado', 'gaste', 'pague', 'compre', 'gastado', 'pagado', 'comprado']))) return 'loanUse';
     if (_any(s.words, ['cuota*', 'mensualidad*', 'plazo*'])) return 'instalment';
-    if (_any(s.words, ['categoria*']) || extractConcept(s.raw, Finances()) != null) return 'category';
+    if (_any(s.words, ['categoria*']) || explanationOf(s.raw) != null || extractConcept(s.raw, Finances()) != null) return 'category';
     return null;
   }
 
@@ -2617,20 +2746,27 @@ class AssistantSession {
   /// asked when not said, and a change of that same record is prepared (never a new income, expense or loan).
   Future<AssistantReply> _nextExisting(_Draft d, FinanceCalculator calc, DateTime now) async {
     final data = calc.data;
-    if (d.amountMinor == null) return _ask(d, PendingField.amount, '¿De qué importe es el movimiento?');
+    // The movement on screen the interpreter named needs no amount; otherwise the amount said finds it.
+    final amount = d.amountMinor ?? d.findAmountMinor;
+    if (d.targetId == null && amount == null) return _ask(d, PendingField.amount, '¿De qué importe es el movimiento?');
     if (d.targetId == null) {
-      final candidates = [
-        for (final t in data.transactions)
-          if (t.amountMinor.abs() == d.amountMinor &&
-              (d.incoming == null || (d.incoming! ? t.type.countsAsIncome : t.type.countsAsExpense)) &&
-              (d.accountId == null || t.sourceAccountId == d.accountId) &&
-              (d.date == null || DateTime(t.date.year, t.date.month, t.date.day) == DateTime(d.date!.year, d.date!.month, d.date!.day)) &&
-              t.date.isAfter(now.subtract(const Duration(days: 120))))
-            t
-      ];
+      bool matches(Transaction t) =>
+          t.amountMinor.abs() == amount &&
+          (d.incoming == null || (d.incoming! ? t.type.countsAsIncome : t.type.countsAsExpense)) &&
+          (d.accountId == null || t.sourceAccountId == d.accountId) &&
+          (d.date == null || DateTime(t.date.year, t.date.month, t.date.day) == DateTime(d.date!.year, d.date!.month, d.date!.day));
+      // The movements just shown come first: «el ingreso de 4.378 €» is the one of the list on screen.
+      final ids = {for (final t in _shownMovements) t.id};
+      final shown = [for (final t in data.transactions) if (ids.contains(t.id) && matches(t)) t];
+      final candidates = shown.length == 1
+          ? shown
+          : [
+              for (final t in data.transactions)
+                if (matches(t) && t.date.isAfter(now.subtract(const Duration(days: 120)))) t
+            ];
       if (candidates.isEmpty) {
         _draft = null;
-        return AssistantMessage('No encuentro ningún ${d.incoming == true ? 'ingreso' : (d.incoming == false ? 'cargo' : 'movimiento')} de ${money(d.amountMinor!)} '
+        return AssistantMessage('No encuentro ningún ${d.incoming == true ? 'ingreso' : (d.incoming == false ? 'cargo' : 'movimiento')} de ${money(amount!)} '
             'en los últimos meses${d.accountId == null ? '' : ' en ${data.account(d.accountId)?.name}'}. No creo uno nuevo: dime la cuenta o la fecha, o búscalo en Movimientos.');
       }
       if (candidates.length > 1) {
@@ -2669,10 +2805,21 @@ class AssistantSession {
       case 'loanReceived':
         if (target.externalId != null) {
           _draft = null;
-          return AssistantMessage('Ese ingreso ya está vinculado a otra cosa. No he cambiado nada.');
+          final own = data.installmentPlans.where((p) => p.id == target.loanPlanId).firstOrNull;
+          return AssistantMessage(own != null
+              ? 'Ese ingreso ya es el dinero de «${own.name}»: no hay nada que cambiar.'
+              : 'Ese ingreso ya está vinculado a otra cosa. No he cambiado nada.');
         }
-        if (unlinked.length > 1 && d.planId == null) return _ask(d, PendingField.plan, '¿De qué préstamo es este dinero?', [for (final p in unlinked) (p.name, p.id)]);
-        final plan = unlinked.length == 1 ? unlinked.single : unlinked.where((p) => p.id == d.planId).firstOrNull;
+        // The commitment the person names («el préstamo del ordenador») is linked, never created again; its money is
+        // linked once: a plan that already has it is said, not given a second one.
+        final named = data.installmentPlans.where((p) => !p.isArchived && p.id == d.planId).firstOrNull;
+        final namedMoney = named == null ? null : data.transactions.where((t) => t.loanPlanId == named.id).firstOrNull;
+        if (named != null && namedMoney != null) {
+          _draft = null;
+          return AssistantMessage('«${named.name}» ya tiene vinculado su dinero (${_label(namedMoney, data)}). No he cambiado nada ni he creado otro.');
+        }
+        if (named == null && unlinked.length > 1) return _ask(d, PendingField.plan, '¿De qué préstamo es este dinero?', [for (final p in unlinked) (p.name, p.id)]);
+        final plan = named ?? (unlinked.length == 1 ? unlinked.single : null);
         if (plan != null) {
           final ask = _askLoanCategory(d, target, data);
           if (ask != null) return ask;
@@ -2711,7 +2858,7 @@ class AssistantSession {
           ..planKind = InstallmentKind.loan
           ..recorded = true
           ..linkIncomeId = target.id
-          ..planName = d.concept;
+          ..planName = d.concept ?? (d.hint == null ? null : _capital(d.hint!));
         return _nextPlan(next, calc, now);
       case 'loanUse':
         final plan = loans.length == 1 ? loans.single : null;
@@ -2774,16 +2921,8 @@ class AssistantSession {
       default:
         final type = target.type;
         if (d.categoryId == null) {
-          final concept = d.concept;
-          final rule = concept == null ? null : matchRule(concept, type, data);
-          final learnt = rule == null && concept != null && propose != null ? await propose!(concept, type) : null;
-          final (found, clear) = concept == null ? (const <Category>[], false) : hintedCategories(concept, data, (c) => categorySupports(c, type));
-          d.categoryId = rule?.id ?? learnt?.$1 ?? (clear ? found.single.id : null);
-          if (d.categoryId == null) {
-            return _ask(d, PendingField.category, '¿En qué categoría lo pongo?', [
-              for (final c in [...found, ...data.categories.where((c) => !c.isArchived && categorySupports(c, type) && !found.contains(c))].take(8)) (c.name, c.id),
-            ]);
-          }
+          final ask = await _categoryFromHint(d, type, data);
+          if (ask != null) return ask;
         }
         final category = data.category(d.categoryId);
         return d.preview = AssistantPreview(
@@ -2795,7 +2934,10 @@ class AssistantSession {
             if (d.concept != null && d.concept != target.descriptionText) ('Concepto', '${listTitleOf(target)} → ${d.concept}'),
             ('Categoría', '${data.category(target.categoryId)?.name ?? 'Sin categoría'} → ${category?.name ?? 'Sin categoría'}'),
           ],
-          effects: ['Solo cambia la clasificación de ese movimiento: el importe, la fecha y el saldo no cambian.'],
+          effects: [
+            if (d.hint != null) 'Propuesta por lo que me has dicho: «${d.hint}».',
+            'Solo cambia la clasificación de ese movimiento: el importe, la fecha${d.concept == null ? ', el concepto del banco' : ''} y el saldo no cambian.',
+          ],
           operation: Operation('patch', {
             'id': target.id,
             'fields': {'categoryID': d.categoryId, if (d.concept != null) 'descriptionText': d.concept, 'updatedAt': stamp}
@@ -2807,6 +2949,27 @@ class AssistantSession {
           proposal: category == null ? null : (categoryName: category.name, source: 'chat'),
         );
     }
+  }
+
+  /// Proposes the category of a saved movement from what the person says it is ([_Draft.hint]): taken when the
+  /// evidence is clear (named, their rule, their learning, what the thing is), asked briefly among the equally valid
+  /// ones, or among all theirs when nothing fits. Null when the category is set.
+  Future<AssistantQuestion?> _categoryFromHint(_Draft d, TransactionType type, Finances data) async {
+    final (found, clear) = await _explained(d.hint ?? d.concept, _sentence, type, data);
+    if (found.length == 1 && clear) {
+      d
+        ..categoryId = found.single.id
+        ..categoryDecided = true;
+      return null;
+    }
+    final about = d.hint == null ? '' : 'Por lo que me dices («${d.hint}»), ';
+    if (found.isNotEmpty) {
+      final some = found.take(4).toList();
+      return _ask(d, PendingField.category, '$about¿${some.map((c) => c.name).join(' o ')}?', [for (final c in some) (c.name, c.id)]);
+    }
+    return _ask(d, PendingField.category, '¿En qué categoría lo pongo?', [
+      for (final c in data.categories.where((c) => !c.isArchived && categorySupports(c, type)).take(8)) (c.name, c.id),
+    ]);
   }
 
   /// Existing incomes that may be a loan's money: of exactly [total], not linked to anything, from two months before.
@@ -2950,11 +3113,18 @@ class AssistantSession {
     );
   }
 
-  AssistantReply _nextEdit(_Draft d, FinanceCalculator calc, DateTime now) {
+  Future<AssistantReply> _nextEdit(_Draft d, FinanceCalculator calc, DateTime now) async {
     final data = calc.data;
     final found = _targetOf(d, data, 'cambiar');
     if (found is AssistantReply) return found;
     final t = found as Transaction;
+    // Nothing to change but what the movement is («es la compra de un ordenador»), or «la categoría» answered: its
+    // category is proposed from that explanation (or asked), and nothing else changes.
+    final nothingSaid = d.amountMinor == null && d.date == null && d.accountId == null && !d.categoryDecided && d.concept == null;
+    if (nothingSaid && (d.hint != null || d.wantsCategory) && t.type != TransactionType.transfer) {
+      final ask = await _categoryFromHint(d, t.type, data);
+      if (ask != null) return ask;
+    }
     final amount = d.amountMinor ?? t.amountMinor;
     final date = d.date ?? t.date;
     final accountId = d.accountId ?? t.sourceAccountId;
@@ -2995,7 +3165,10 @@ class AssistantSession {
       kind: PreviewKind.existing,
       title: 'Cambiar · ${shortConcept(t)}',
       lines: changes,
-      effects: const ['Solo cambia este movimiento; lo demás queda igual.'],
+      effects: [
+        if (d.hint != null && categoryId != t.categoryId) 'Categoría propuesta por lo que me has dicho: «${d.hint}».',
+        'Solo cambia este movimiento; lo demás queda igual${concept == t.descriptionText ? ', también el concepto del banco' : ''}.',
+      ],
       warnings: [
         if (t.isBanking && (amount != t.amountMinor || !_sameDay(date, t.date)))
           'Viene de tu banco: si cambias el importe o la fecha, dejará de coincidir con lo que dice el banco.',

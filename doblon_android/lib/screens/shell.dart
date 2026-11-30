@@ -353,6 +353,24 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
             .then((_) {
           if (mounted) setState(() {});
         });
+      case 'recurring':
+        // recurring:<rule>:<due, ms>: that due date of that periodic movement, never only the tab.
+        final parts = note.id.split(':');
+        final due = DateTime.fromMillisecondsSinceEpoch(int.tryParse(parts.length > 2 ? parts[2] : '') ?? 0);
+        Navigator.of(context)
+            .push(MaterialPageRoute(
+                builder: (_) => RecurringDueScreen(
+                      repository: repository,
+                      ruleId: parts[1],
+                      due: due,
+                      openMovement: (context, id) =>
+                          Navigator.of(context).push(MaterialPageRoute(builder: (_) => TransactionDetailScreen(repository: repository, transactionId: id))),
+                    )))
+            .then((_) {
+          if (mounted) setState(() {});
+        });
+      case 'stale' when note.id.split(':').length == 3:
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountDetailScreen(repository: repository, accountId: note.id.split(':')[2])));
       case 'budgets':
         setState(() => month = DateTime(DateTime.now().year, DateTime.now().month));
         _select(3);

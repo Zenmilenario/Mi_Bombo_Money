@@ -103,29 +103,7 @@ Operation? postDueMovements(Finances data, DateTime now) {
         if (confirmed >= rule.amountMinor) continue;
       }
       final date = _startOfDay(scheduled).isBefore(firstAccountDate) ? firstAccountDate : _startOfDay(scheduled);
-      final record = {
-        'id': id,
-        'date': referenceSeconds(date),
-        'typeRaw': rule.type.name,
-        'amountMinor': rule.amountMinor,
-        'descriptionText': rule.descriptionText.trim().isEmpty ? rule.name : rule.descriptionText,
-        'notes': rule.notes,
-        'isReconciled': false,
-        'fingerprint': fingerprint(
-            date: date, source: source.id, destination: destination?.id, type: rule.type, amountMinor: rule.amountMinor, description: rule.descriptionText),
-        'duplicateStateRaw': 'none',
-        'externalID': null,
-        'importBatchID': null,
-        'recurringMovementID': rule.id,
-        'reservedFundID': null,
-        'reservedAmountMinor': null,
-        'createdAt': referenceSeconds(now),
-        'updatedAt': referenceSeconds(now),
-        'sourceAccountID': source.id,
-        'destinationAccountID': destination?.id,
-        'categoryID': rule.type == TransactionType.transfer ? null : rule.categoryId,
-        'bankEntryKey': null,
-      };
+      final record = occurrenceRecord(rule, id, date, now);
       ops.add(Operation('insert', {'record': record}));
       posted.add(Transaction.fromJson(record));
     }
@@ -143,6 +121,89 @@ Operation? postDueMovements(Finances data, DateTime now) {
   }
   return ops.isEmpty ? null : batchOperation(ops);
 }
+
+/// The movement of one due date of [rule], as stored (the same on every device: its id is [occurrenceId]).
+Map<String, dynamic> occurrenceRecord(RecurringMovement rule, String id, DateTime date, DateTime now) {
+  final destination = rule.type == TransactionType.transfer ? rule.destinationAccountId : null;
+  return {
+    'id': id,
+    'date': referenceSeconds(date),
+    'typeRaw': rule.type.name,
+    'amountMinor': rule.amountMinor,
+    'descriptionText': rule.descriptionText.trim().isEmpty ? rule.name : rule.descriptionText,
+    'notes': rule.notes,
+    'isReconciled': false,
+    'fingerprint': fingerprint(
+        date: date, source: rule.sourceAccountId, destination: destination, type: rule.type, amountMinor: rule.amountMinor, description: rule.descriptionText),
+    'duplicateStateRaw': 'none',
+    'externalID': null,
+    'importBatchID': null,
+    'recurringMovementID': rule.id,
+    'reservedFundID': null,
+    'reservedAmountMinor': null,
+    'createdAt': referenceSeconds(now),
+    'updatedAt': referenceSeconds(now),
+    'sourceAccountID': rule.sourceAccountId,
+    'destinationAccountID': destination,
+    'categoryID': rule.type == TransactionType.transfer ? null : rule.categoryId,
+    'bankEntryKey': null,
+  };
+}
+
+/// One due date of a periodic movement, as the notice that opens it shows it: the movement that is its execution
+/// (if any), and the movements that may be it (same account and kind, same amount, a week around the date, not
+/// linked to anything periodic) to reconcile instead of recording another.
+({Transaction? recorded, List<Transaction> candidates, bool pending}) occurrenceState(Finances data, RecurringMovement rule, DateTime due) {
+  final id = occurrenceId(rule.id, due);
+  // A movement linked to the rule a few days off the date is still this one (a bank books it a day early or late).
+  final window = rule.frequency == Frequency.weekly ? 3 : 7;
+  final recorded = data.transactions.where((t) => t.id == id || (t.recurringMovementId == rule.id && t.date.difference(due).inDays.abs() <= window)).firstOrNull;
+  final candidates = recorded != null
+      ? const <Transaction>[]
+      : [
+          for (final t in data.transactions)
+            if (t.recurringMovementId == null &&
+                t.type == rule.type &&
+                t.sourceAccountId == rule.sourceAccountId &&
+                t.amountMinor == rule.amountMinor &&
+                t.date.difference(due).inDays.abs() <= 7)
+              t
+        ];
+  // A due date the rule has gone past without a movement was skipped (or the rule ended): nothing is pending.
+  final pending = recorded == null && rule.isActive && !_startOfDay(rule.nextDueDate).isAfter(_startOfDay(due));
+  return (recorded: recorded, candidates: candidates, pending: pending);
+}
+
+/// The rule after its due date [due] is dealt with: the next date (or inactive past its end). Only when [due] is
+/// the one it was waiting for; an older one changes nothing.
+Operation? _advancePast(RecurringMovement rule, DateTime due, DateTime now) {
+  if (!_sameDay(rule.nextDueDate, due)) return null;
+  final next = nextDueDate(rule.nextDueDate, rule.frequency, rule.interval);
+  final ended = rule.endDate != null && _startOfDay(next).isAfter(_startOfDay(rule.endDate!));
+  return upsertOperation('recurringMovements', {'id': rule.id, 'nextDueDate': referenceSeconds(next), 'isActive': !ended, 'updatedAt': referenceSeconds(now)},
+      create: false);
+}
+
+/// Records the execution of the due date [due] (its own id: recording it twice, or here and on the iPhone, keeps one).
+Operation recordOccurrenceOperation(RecurringMovement rule, DateTime due, DateTime now) {
+  final date = _startOfDay(due);
+  return batchOperation([
+    Operation('insert', {'record': occurrenceRecord(rule, occurrenceId(rule.id, due), date, now)}),
+    if (_advancePast(rule, due, now) case final advance?) advance,
+  ]);
+}
+
+/// An existing movement is the execution of the due date [due]: linked, never recorded again.
+Operation linkOccurrenceOperation(RecurringMovement rule, Transaction t, DateTime due, DateTime now) => batchOperation([
+      Operation('patch', {
+        'id': t.id,
+        'fields': {'recurringMovementID': rule.id, 'updatedAt': referenceSeconds(now)}
+      }),
+      if (_advancePast(rule, due, now) case final advance?) advance,
+    ]);
+
+/// This due date will not happen (cancelled): the rule goes on to the next one, nothing is recorded.
+Operation? skipOccurrenceOperation(RecurringMovement rule, DateTime due, DateTime now) => _advancePast(rule, due, now);
 
 // ---------------------------------------------------------------- category rules
 
@@ -399,7 +460,9 @@ List<CompanionNote> companionNotes(Finances data, DateTime now,
         tab: 1));
   }
   final soon = now.add(const Duration(days: 3));
-  final next = data.recurringMovements.where((r) => r.isActive && !r.nextDueDate.isBefore(_startOfDay(now)) && !r.nextDueDate.isAfter(soon)).firstOrNull;
+  final next = data.recurringMovements
+      .where((r) => r.isActive && !r.nextDueDate.isBefore(_startOfDay(now)) && !r.nextDueDate.isAfter(soon) && occurrenceState(data, r, r.nextDueDate).recorded == null)
+      .firstOrNull;
   if (next != null) {
     notes.add(CompanionNote(
         id: 'recurring:${next.id}:${next.nextDueDate.millisecondsSinceEpoch}',
@@ -409,10 +472,12 @@ List<CompanionNote> companionNotes(Finances data, DateTime now,
         urgent: next.nextDueDate.isBefore(now.add(const Duration(days: 1)))));
   }
   final limit = now.subtract(const Duration(days: 30));
-  final stale = data.accounts.where((a) => !a.isArchived && a.bankIdentityKey == null && a.lastUpdatedAt.isBefore(limit)).length;
+  final staleAccounts = data.accounts.where((a) => !a.isArchived && a.bankIdentityKey == null && a.lastUpdatedAt.isBefore(limit)).toList();
+  final stale = staleAccounts.length;
   if (stale > 0) {
     notes.add(CompanionNote(
-        id: 'stale:$stale',
+        // One account: its id, so «Ver» opens that account (several: the tab with all of them).
+        id: stale == 1 ? 'stale:1:${staleAccounts.single.id}' : 'stale:$stale',
         title: stale == 1 ? '1 cuenta sin actualizar' : '$stale cuentas sin actualizar',
         detail: 'Más de 30 días con el mismo saldo',
         tab: 2));

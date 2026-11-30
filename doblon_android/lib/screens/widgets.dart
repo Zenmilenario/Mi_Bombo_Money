@@ -117,6 +117,82 @@ class TransactionTile extends StatelessWidget {
   }
 }
 
+/// A movement inside a chat answer: understood without opening it. Its kind in words (colour and icon only help),
+/// the signed amount, the day, the account (origin → destination for a transfer), the category or «Sin categoría»
+/// and whether the bank still has it pending. With large text the amount goes under the concept instead of squeezing it.
+class ChatMovementRow extends StatelessWidget {
+  const ChatMovementRow({super.key, required this.transaction, required this.data, this.onTap});
+  final Transaction transaction;
+  final Finances data;
+  final VoidCallback? onTap;
+
+  static String kindOf(Transaction t) => switch (t.type) {
+        TransactionType.income => 'Ingreso',
+        TransactionType.interest => 'Intereses',
+        TransactionType.expense => 'Gasto',
+        TransactionType.fee => 'Comisión',
+        TransactionType.transfer => 'Transferencia',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final pulso = Pulso.of(context);
+    final hint = Theme.of(context).hintColor;
+    final t = transaction;
+    final category = data.category(t.categoryId);
+    final source = data.account(t.sourceAccountId), destination = data.account(t.destinationAccountId);
+    final transfer = t.type == TransactionType.transfer;
+    final incoming = t.type.countsAsIncome;
+    final color = transfer ? pulso.savings : (incoming ? pulso.income : pulso.expense);
+    final currency = source?.currencyCode ?? 'EUR';
+    final amount = transfer ? money(t.amountMinor, currency: currency) : money(incoming ? t.amountMinor : -t.amountMinor, signed: true, currency: currency);
+    final where = transfer ? '${source?.name ?? 'Cuenta'} → ${destination?.name ?? 'Cuenta'}' : (source?.name ?? 'Cuenta');
+    final title = Text(listTitle(t.descriptionText, isBanking: t.isBanking), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600));
+    final amountText = Text(amount, style: TextStyle(fontWeight: FontWeight.w700, color: color));
+    final large = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final meta = TextStyle(fontSize: 12, color: hint);
+    return Semantics(
+      button: onTap != null,
+      label: '${kindOf(t)} de $amount, ${listTitle(t.descriptionText, isBanking: t.isBanking)}',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(Pulso.compactRadius),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            RowGlyph(
+              icon: transfer ? Icons.swap_horiz : (incoming ? Icons.south_west : Icons.north_east),
+              tint: color,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (large) ...[title, amountText] else Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: title), const SizedBox(width: 8), amountText]),
+                const SizedBox(height: 2),
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: kindOf(t), style: TextStyle(fontWeight: FontWeight.w600, color: color)),
+                    TextSpan(text: ' · ${DateFormat('d MMM', 'es').format(t.date)} · $where'),
+                  ]),
+                  style: meta,
+                ),
+                if (!transfer || t.awaitsBank)
+                  Text(
+                    [
+                      if (!transfer) category?.name ?? 'Sin categoría',
+                      if (t.awaitsBank) 'Pendiente del banco',
+                    ].join(' · '),
+                    style: meta.copyWith(color: t.awaitsBank ? pulso.warning : hint),
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 /// An icon on a soft square of its colour (Swift `RowGlyph`).
 class RowGlyph extends StatelessWidget {
   const RowGlyph({super.key, required this.icon, required this.tint});

@@ -22,6 +22,7 @@ import 'learning.dart' show learnFromEdit, proposeCategory;
 import 'shell.dart' show DonBigotesMark;
 import 'transaction_detail.dart';
 import 'transaction_form.dart';
+import 'widgets.dart' show ChatMovementRow;
 
 /// Where a prepared operation's card stands, shown on it: only a prepared one can be confirmed.
 enum CardState { prepared, parked, cancelled, replaced, outdated, saved }
@@ -99,9 +100,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
     super.dispose();
   }
 
-  void _toEnd() {
-    if (!mounted || !_scroll.hasClients) return;
-    _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+  /// To the end of the conversation. A new answer is laid out while it scrolls (its true height is only known then), so
+  /// it goes again until the end stops moving: the last card is never left half under the box to write.
+  Future<void> _toEnd() async {
+    for (var i = 0; i < 4 && mounted && _scroll.hasClients; i++) {
+      final end = _scroll.position.maxScrollExtent;
+      if ((_scroll.offset - end).abs() < 1) return;
+      await _scroll.animateTo(end, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+    }
   }
 
   void _hideKeyboard() => FocusScope.of(context).unfocus();
@@ -465,7 +471,6 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 ]),
             ]));
       case AssistantResult():
-        final format = DateFormat('d MMM', 'es');
         final data = widget.repository.finances!;
         return _bubble(
             context,
@@ -473,17 +478,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
               ...note,
               Text(reply.title, style: const TextStyle(fontWeight: FontWeight.w700)),
               for (final l in reply.lines) Text(l),
-              // Its own Material: the tap's ink shows over the card's colour.
               for (final t in reply.transactions)
+                // Its own Material: the tap's ink shows over the card's colour.
                 Material(
                   type: MaterialType.transparency,
-                  child: ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(listTitle(t.descriptionText, isBanking: t.isBanking), maxLines: 2, overflow: TextOverflow.ellipsis),
-                    subtitle: Text([format.format(t.date), data.account(t.sourceAccountId)?.name ?? '', if (data.category(t.categoryId) case final c?) c.name]
-                        .join(' · ')),
-                    trailing: Text(money(t.amountMinor)),
+                  child: ChatMovementRow(
+                    transaction: t,
+                    data: data,
                     onTap: () => Navigator.of(context)
                         .push(MaterialPageRoute(builder: (_) => TransactionDetailScreen(repository: widget.repository, transactionId: t.id))),
                   ),
