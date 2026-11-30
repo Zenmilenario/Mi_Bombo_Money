@@ -16,7 +16,7 @@ import 'contributions.dart';
 import 'assistant_crypto.dart';
 import 'assistant.dart' show AssistantIntent, RemoteInterpretation;
 import 'auto_category.dart';
-import 'reconcile.dart' show ReconcileStore, joinOperation, unequivocalRepeat;
+import 'reconcile.dart' show ReconcileStore, joinOperation, unequivocalOwnTransfer, unequivocalRepeat;
 import 'learning.dart';
 import 'models.dart';
 import 'cloud_privacy.dart';
@@ -954,6 +954,8 @@ class FinanceRepository extends ChangeNotifier {
       await applyLearnedCorrections();
       // An unequivocal repeat is joined on its own; then the categories the person's own evidence gives.
       await autoJoinRepeats({for (final r in result.imports) ...r.reportedKeys});
+      // Over all the data, not only this download: the other side may have arrived in an earlier one.
+      await autoJoinOwnTransfers();
       await applyAutoCategories();
       result.timings['Correcciones aprendidas'] = watch.elapsedMilliseconds - learned;
       result.timings['Total'] = watch.elapsedMilliseconds;
@@ -1028,6 +1030,34 @@ class FinanceRepository extends ChangeNotifier {
       final data = finances, doc = document;
       if (data == null || doc == null) break;
       final match = unequivocalRepeat(data, reported, keptApart: store.keptApart);
+      if (match == null) break;
+      final planned = joinOperation(match, data, doc, DateTime.now());
+      if (planned == null) break;
+      await store.remember(planned.trace);
+      await apply(planned.op);
+      joined++;
+    }
+    return joined;
+  }
+
+  /// Joins on its own only an unequivocal own transfer (`OwnTransferPair.unequivocal`): the only charge and credit of
+  /// that amount between two own linked accounts, close in date, with a bank text that says so, and no category or
+  /// reserve chosen on either side. Both bank references stay on the joined record (a new download recognises it),
+  /// the join is remembered to be undone in «Revisar y unir», and pairs kept apart are never joined. The rest stays
+  /// as a proposal.
+  Future<int> autoJoinOwnTransfers() async {
+    if (pending.isNotEmpty) return 0;
+    final store = ReconcileStore.instance;
+    try {
+      await store.load();
+    } catch (_) {
+      return 0;
+    }
+    var joined = 0;
+    for (var round = 0; round < 50; round++) {
+      final data = finances, doc = document;
+      if (data == null || doc == null) break;
+      final match = unequivocalOwnTransfer(data, keptApart: store.keptApart);
       if (match == null) break;
       final planned = joinOperation(match, data, doc, DateTime.now());
       if (planned == null) break;

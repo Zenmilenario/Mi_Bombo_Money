@@ -71,6 +71,29 @@ Validación local del lote: 76 pruebas Flutter correctas, `flutter analyze` sin 
   - **Fase 2, frases libres (0.40.0):** en Ajustes › A tu gusto, «Frases libres con Don Bigotes» (apagado por defecto y para cada persona, con su aviso de qué se envía). Activado, cada frase nueva se interpreta en el servidor con Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, plan gratuito) a través del Worker (`BankingBackend/src/assistant.mjs`, ruta `POST /v1/assistant/interpret`), que exige la sesión de Supabase de la persona, limita a 40 frases al día por persona y 110 para todo el servidor (por debajo de las 10.000 neuronas gratuitas) y valida la respuesta contra un esquema cerrado. Se envían la frase, la fecha de hoy, los nombres de cuentas, tarjetas, categorías y pagos a plazos, la última consulta y el borrador en palabras; nunca saldos, movimientos, IBAN ni conceptos del banco. Nada se guarda ni se registra en el servidor. La app vuelve a validar la intención y la resuelve con las mismas reglas, preguntas, vista previa y confirmación que antes; las respuestas a una pregunta (cuenta, categoría…) se entienden en el móvil sin gastar frases. Si el modelo falla, no hay conexión o se agota el cupo, sigue con las reglas y lo dice.
   - **Borrador coherente (0.41.0):** con un borrador abierto, cada frase lo actualiza salvo que abra claramente otro tema (una pregunta o consulta, u otra operación con su propio importe). El importe solo cambia si la frase habla de dinero (€, euros, importe, total) o si es lo que se preguntó; en un plan, un número dentro de una fecha es el día, nunca el importe ni las cuotas. Si dicen el día sin el mes («el 5 de cada mes»), pregunta solo el mes con fechas concretas; «a primeros», «a mediados» o «el día que quieras» se proponen como una fecha concreta para confirmar. Lo que no entiende no reinicia ni aparta el borrador: vuelve a preguntar el dato que falta. Lo apartado por un cambio de tema real vuelve con «Seguir con lo apartado». El intérprete externo recibe el borrador en palabras con la pregunta pendiente e instrucciones para responder con una corrección; su respuesta pasa por las mismas guardas.
   - **Límite de las reglas y mejora preparada:** las reglas entienden las formulaciones previstas y sus variaciones, no cualquier frase. La intención que produce el intérprete es un esquema cerrado (`assistantIntentSchema`, validado por `AssistantIntent.fromJson`); la fase 2 (Cloudflare Workers AI gratuito, decidida el 25/11) solo tendría que rellenarlo. No está activada ni desplegada.
+- **Transferencias entre tus cuentas y categorías por lo que dice el concepto** (0.51.0):
+  - **Detección de las dos partes:** un cargo en una cuenta tuya conectada y el mismo importe abonado en otra, como mucho con 3 días de diferencia, forman una pareja candidata.
+    - Antes se descartaba cualquier apunte con una categoría que no fuera de traspaso (por ejemplo, «Otros gastos») y cualquier importe con dos opciones. Ahora todas las parejas posibles se proponen en «Revisar y unir» y en el aviso de Don Bigotes.
+  - **Unión automática solo en casos inequívocos:** se unen solas, tras cada descarga, las parejas que cumplen todo esto:
+    - son la única pareja de ese importe;
+    - hay como mucho 2 días de diferencia;
+    - el texto del banco dice que es una transferencia o nombra la otra cuenta o su banco («Bizum» nunca cuenta);
+    - ninguno de los dos apuntes tiene categoría ni reserva.
+
+    El resto se propone para revisarlo. Las parejas que marcaste para mantener separadas no se unen ni se vuelven a proponer.
+  - **La unión:** el cargo pasa a ser una transferencia con origen y destino, con las dos referencias bancarias, el concepto del otro apunte en las notas y su reserva si la tenía.
+    - Cada cuenta conserva su −/+ y el patrimonio no cambia.
+    - Deja de sumar en ingresos y gastos.
+    - Una nueva descarga, un reinicio o una sincronización no vuelven a crear los dos apuntes.
+    - Se puede deshacer.
+  - **En el chat:** «estos dos son transferencias entre mis cuentas» o «el de 28 de noviembre de 150 es una transferencia» se tratan como conciliar movimientos guardados, no como una consulta de la categoría «Transferencias» ni como una transferencia nueva.
+    - Conserva el importe y la fecha que dices y busca primero entre los movimientos mostrados.
+    - Si hay varias parejas, pregunta solo cuál.
+    - La tarjeta muestra origen, destino, los dos apuntes y el efecto: saldos sin cambio, e ingresos y gastos del mes antes y después. Se confirma y se puede deshacer como cualquier otra tarjeta.
+  - **Categorías por lo que dice el concepto:** al pedir categorías para movimientos sin categoría, si no hay regla, historial, modelo ni marca, se propone la categoría que corresponde a lo que dice el concepto («Alimentación…», «Frutería…» → Supermercado; «Veterinario» → Mascotas).
+    - Solo si encaja con una de tus categorías y siempre como propuesta que confirmas.
+    - Lo que no se reconoce se pregunta.
+    - Una categoría que ya elegiste no se toca.
 - **Movimientos legibles, categoría por lo que explicas y avisos que abren su elemento** (0.50.0):
   - **Movimientos dentro del chat:** cada fila dice el tipo con palabras (Ingreso, Gasto, Transferencia, Intereses, Comisión) y muestra el importe con signo, el día, la cuenta, la categoría o «Sin categoría» y si el banco lo tiene pendiente. Una transferencia muestra origen → destino y no tiene signo. El color y el icono solo ayudan. Con texto grande, el importe pasa debajo del concepto. La conversación baja hasta el final aunque la respuesta tarde en medirse, así que la última fila no queda debajo de la caja de escribir.
   - **Categoría por lo que explicas:** «El movimiento de 4.377,96 es la compra de un ordenador» propone una categoría tuya compatible. El orden de preferencia es:

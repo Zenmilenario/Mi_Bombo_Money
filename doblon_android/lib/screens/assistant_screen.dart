@@ -541,6 +541,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           'rule' => 'Puesta con tu regla',
           'history' => 'Puesta como la sueles poner',
           'model' || 'brand' => 'Propuesta',
+          'meaning' => 'Propuesta por lo que dice el concepto',
           'person' => 'Elegida por ti',
           _ => 'Dime qué es',
         };

@@ -11,6 +11,8 @@ import 'package:doblon/automation.dart';
 import 'package:doblon/banking.dart' show referenceSeconds;
 import 'package:doblon/data.dart';
 import 'package:doblon/edits.dart';
+import 'package:doblon/finance.dart';
+import 'package:doblon/models.dart' show TransactionType;
 import 'package:doblon/presentation.dart';
 import 'package:doblon/screens/assistant_screen.dart';
 import 'package:doblon/screens/manage.dart';
@@ -22,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'assistant_explained_test.dart' as explained;
 import 'forecast_profiles_test.dart' as profiles show Cloud;
+import 'own_transfers_test.dart' as own show phoneDocument;
 
 final now = explained.now;
 
@@ -63,8 +66,8 @@ Future<void> waitFor(WidgetTester tester, Finder finder) async {
   await settle(tester, 5);
 }
 
-Future<FinanceRepository> repository(WidgetTester tester, bool encrypted) async {
-  final cloud = profiles.Cloud(encrypted ? 'fictitious-guest' : 'fictitious-admin', encrypted: encrypted, document: document());
+Future<FinanceRepository> repository(WidgetTester tester, bool encrypted, [Map<String, dynamic>? doc, String user = 'fictitious']) async {
+  final cloud = profiles.Cloud(encrypted ? '$user-guest' : '$user-admin', encrypted: encrypted, document: doc ?? document());
   late FinanceRepository repo;
   await tester.runAsync(() async {
     await cloud.prepare();
@@ -141,6 +144,33 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('${encrypted ? 'guest' : 'administrator'}: «el de 28 de noviembre de 150 es una transferencia» shows both sides and joins them once', (tester) async {
+      tester.view.physicalSize = const Size(390, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final repo = await repository(tester, encrypted, own.phoneDocument(), 'transfers');
+      int count() => repo.finances!.transactions.length;
+      final before = count();
+      final balance = repo.finances!.accounts.map((a) => FinanceCalculator(repo.finances!).balance(a)).toList();
+      await tester.pumpWidget(app(AssistantScreen(repository: repo, clock: () => now), Brightness.dark, 1));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), 'El de 28 de noviembre de 150 es una transferencia');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await waitFor(tester, find.textContaining('Transferencia entre tus cuentas'));
+      bool shows(String text) => find.byType(Text).evaluate().any((e) => ((e.widget as Text).data ?? (e.widget as Text).textSpan?.toPlainText() ?? '').contains(text));
+      expect(shows('Desde: Nómina + uso corriente'), isTrue);
+      expect(shows('A: Inversión + rentabilidad'), isTrue);
+      expect(shows('Ingresos de noviembre'), isTrue, reason: 'The effect before and after');
+      expect(find.textContaining('¿De qué importe'), findsNothing);
+      expect(count(), before, reason: 'Nothing changes before confirming');
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Confirmar'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
+      await waitFor(tester, find.text('Guardado'));
+      expect(count(), before - 1);
+      expect(repo.finances!.transactions.where((t) => t.type == TransactionType.transfer && t.amountMinor == 15000), hasLength(1));
+      expect(repo.finances!.accounts.map((a) => FinanceCalculator(repo.finances!).balance(a)).toList(), balance, reason: 'Each account keeps its −/+ 150 €');
+    });
 
     testWidgets('${encrypted ? 'guest' : 'administrator'}: «Ver» on a planned charge opens that due date; opening writes nothing, recording once does',
         (tester) async {

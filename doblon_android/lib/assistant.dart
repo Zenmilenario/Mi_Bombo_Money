@@ -40,6 +40,7 @@ import 'finance.dart';
 import 'installments.dart';
 import 'models.dart';
 import 'presentation.dart' show listTitle, money;
+import 'reconcile.dart' show MatchCase, MatchKind, MergeTrace, classify, joined;
 
 /// The capabilities Don Bigotes can use. `categorize` assigns categories to existing movements; `unsupported` is
 /// an action the person asked for that the chat cannot do (said, never replaced by another one).
@@ -409,7 +410,17 @@ class Signals {
         _any(words, ['clasifica*', 'vincula*', 'asocia*', 'etiqueta*']);
     final says = _phrase(plain, ['es', 'era', 'fue', 'son', 'eran', 'corresponde', 'corresponden', 'viene de', 'es de', 'era de', 'lo use', 'lo he usado']) ||
         _any(words, ['clasifica*', 'vincula*', 'asocia*', 'etiqueta*']);
-    existing = refers && says && amountMinor != null && !register;
+    final described = refers && says && amountMinor != null && !register;
+    // «Estos dos son transferencias entre mis cuentas», «el de 150 del 28 es una transferencia»: saved movements that
+    // are the two sides of a transfer between own accounts. A statement about them (it says what they are), not a new
+    // transfer to make nor the category «Transferencias».
+    ownTransfer = _any(words, ['transferencia*', 'traspaso*']) &&
+        says &&
+        !register &&
+        (refers ||
+            _phrase(plain, ['el de', 'los de', 'la de', 'las de', 'estos', 'esos', 'estas', 'esas', 'hay dos', 'los dos', 'las dos', 'movimientos', 'apuntes']) ||
+            _phrase(plain, ['entre cuentas', 'entre mis cuentas', 'de mis cuentas', 'entre las cuentas', 'de una cuenta a otra', 'cuentas mias']));
+    existing = described || ownTransfer;
     // A condition on which movements («sin categoría», «no tienen categoría», «les falta la categoría»): a category
     // word with a negation shortly before it. And the action of assigning categories to existing movements.
     uncategorized = negatedCategory(words);
@@ -431,7 +442,7 @@ class Signals {
   final int? limit;
   final DateTime? date, dueDate;
   final QueryPeriod? period;
-  late final bool question, consult, register, summary, listNoun, spend, earn, reserve, transfer, plan, pending, paidPast, simulate, continuation, correction, cancel, resume, existing, courtesy, uncategorized, categorize, unsupported;
+  late final bool question, consult, register, summary, listNoun, spend, earn, reserve, transfer, plan, pending, paidPast, simulate, continuation, correction, cancel, resume, existing, courtesy, uncategorized, categorize, unsupported, ownTransfer;
 
   /// Says something to record or to look up (not only a detail).
   bool get mainIntent => spend || earn || reserve || transfer || plan || consult || listNoun || summary || simulate || register || question || existing || categorize;
@@ -549,7 +560,8 @@ const _hints = <(List<String>, List<String>, bool, List<String>)>[
   (['gasolina', 'gasoil', 'diesel', 'combustible', 'repost*'], ['combust', 'gasolin', 'carbur'], true, []),
   (['gasolinera', 'repsol', 'cepsa', 'galp', 'shell', 'petronor'], ['combust', 'gasolin', 'carbur'], false, []),
   (['cena', 'comida', 'restaurante', 'almuerzo', 'tapas', 'desayuno', 'cafe', 'copas'], ['restaur', 'hostel', 'comer fuera', 'bares'], true, []),
-  (['supermercado', 'super', 'mercadona', 'carrefour', 'lidl', 'alcampo', 'eroski', 'aldi'], ['supermerc', 'alimenta', 'comestib'], true, []),
+  (['supermercado', 'super', 'mercadona', 'carrefour', 'lidl', 'alcampo', 'eroski', 'aldi', 'alimentacion', 'alimentos', 'comestibles', 'fruteria', 'carniceria',
+    'panaderia', 'pescaderia', 'ultramarinos', 'hipermercado', 'minimarket'], ['supermerc', 'alimenta', 'comestib'], true, []),
   (['farmacia'], ['farmac', 'salud'], true, []),
   (['taxi', 'uber', 'cabify', 'metro', 'autobus', 'tren', 'renfe'], ['transport', 'taxi', 'movilidad'], true, []),
   (['parking', 'aparcamiento'], ['aparc', 'parking', 'vehicul', 'coche'], true, []),
@@ -618,8 +630,9 @@ String? explanationOf(String text) {
 (List<Category>, bool) hintedCategories(String concept, Finances data, bool Function(Category) fits) {
   final words = wordsOf(concept);
   bool exact(List<String> keys) => words.any((w) => keys.any((k) => k.endsWith('*') ? w.startsWith(k.substring(0, k.length - 1)) : w == k));
-  final hint = _hints.where((h) => exact(h.$1)).firstOrNull ?? _hints.where((h) => _any(words, h.$1)).firstOrNull;
-  for (final (_, stems, clear, broader) in [if (hint != null) hint]) {
+  // Every family the words fit (exact words first, then with a slip): the first one the person has a category for.
+  final families = [..._hints.where((h) => exact(h.$1)), ..._hints.where((h) => !exact(h.$1) && _any(words, h.$1))];
+  for (final (_, stems, clear, broader) in families) {
     for (final tier in [stems, broader]) {
       final found = data.categories.where((c) => !c.isArchived && fits(c) && tier.any((s) => plainText(c.name).contains(s))).toList();
       if (found.isNotEmpty) return (found, clear && found.length == 1);
@@ -1370,6 +1383,23 @@ class AssistantSession {
   Future<AssistantReply?> _understood(AssistantIntent i, Signals s, FinanceCalculator calc, DateTime now, int heldMinor) async {
     final data = calc.data;
     final draft = _draft;
+    // Saved movements said to be a transfer between own accounts: whatever the interpreter read (a list of the category
+    // «Transferencias», a change of a movement, a new transfer), it is the reconciliation of those movements, with the
+    // amount and day said kept to find them.
+    if (s.ownTransfer && i.kind != IntentKind.cancel && i.kind != IntentKind.courtesy) {
+      final said = _amountsSaid;
+      final amount = i.findAmountMinor ?? i.amountMinor ?? s.amountMinor;
+      i
+        ..findAmountMinor = said == null || amount == null || said.contains(amount) ? amount : s.amountMinor
+        ..amountMinor = null
+        ..findDate = i.findDate ?? i.date ?? s.date
+        ..date = null
+        ..role = 'ownTransfer'
+        ..categoryId = null
+        ..kind = IntentKind.describeExisting
+        ..also = [];
+      return _fromIntent(i, s, calc, now, heldMinor);
+    }
     switch (i.kind) {
       case IntentKind.courtesy:
         if (draft == null) return AssistantMessage('¡De nada! Aquí estoy si necesitas algo más.');
@@ -1745,7 +1775,7 @@ class AssistantSession {
         if (d.kind == IntentKind.describeExisting) {
           d.incoming = i.scope == QueryScope.income ? true : (i.scope == QueryScope.expenses ? false : _incomingOf(s));
           d.role ??= i.role ?? _roleOf(s, d.incoming);
-          d.date = i.date;
+          d.date = i.date ?? i.findDate;
           // The amount it is found by («el ingreso de 4.378 €») is the movement's, never a new one.
           d.amountMinor ??= i.findAmountMinor;
           d.planId = i.planId ?? (i.planText == null ? null : _namedPlan(i.planText!, data)?.id) ?? _namedPlan(s.raw, data)?.id;
@@ -2731,6 +2761,7 @@ class AssistantSession {
   /// What an existing movement is, from words: the money of a loan, something paid with it, an instalment, or a
   /// category. Null when the sentence does not say.
   String? _roleOf(Signals s, bool? incoming) {
+    if (s.ownTransfer) return 'ownTransfer';
     final loan = _any(s.words, ['prestamo*', 'credito', 'financiacion']);
     if (loan && (incoming == true || _any(s.words, ['recib*', 'ingres*', 'concedi*', 'dieron', 'dio', 'abono*', 'entrada*']))) return 'loanReceived';
     if (loan && (incoming == false || _any(s.words, ['use', 'usado', 'gaste', 'pague', 'compre', 'gastado', 'pagado', 'comprado']))) return 'loanUse';
@@ -2746,6 +2777,7 @@ class AssistantSession {
   /// asked when not said, and a change of that same record is prepared (never a new income, expense or loan).
   Future<AssistantReply> _nextExisting(_Draft d, FinanceCalculator calc, DateTime now) async {
     final data = calc.data;
+    if (d.role == 'ownTransfer') return _nextOwnTransfer(d, calc, now);
     // The movement on screen the interpreter named needs no amount; otherwise the amount said finds it.
     final amount = d.amountMinor ?? d.findAmountMinor;
     if (d.targetId == null && amount == null) return _ask(d, PendingField.amount, '¿De qué importe es el movimiento?');
@@ -2971,6 +3003,100 @@ class AssistantSession {
       for (final c in data.categories.where((c) => !c.isArchived && categorySupports(c, type)).take(8)) (c.name, c.id),
     ]);
   }
+
+  /// Two saved movements that are one transfer between own accounts: the charge and its credit are found from what was
+  /// said (amount, day, the movements on screen first), several possible pairs are asked (only which one), and the
+  /// card shows both sides, origin and destination and what changes. Confirming joins them into one transfer with both
+  /// bank references (`joined`, as «Revisar y unir»): each account keeps its −/+ and they stop counting as spending
+  /// and income. Never a new movement; it can be undone.
+  Future<AssistantReply> _nextOwnTransfer(_Draft d, FinanceCalculator calc, DateTime now) async {
+    final data = calc.data;
+    final amount = d.amountMinor ?? d.findAmountMinor;
+    final day = d.date ?? d.findDate;
+    final shown = {for (final t in _shownMovements) t.id};
+    bool leg(Transaction t) => t.type != TransactionType.transfer;
+    final chosen = d.targetId?.split('|');
+    List<(Transaction, Transaction)> pairs;
+    if (chosen != null && chosen.length == 2) {
+      final a = data.transactions.where((t) => t.id == chosen[0]).firstOrNull, b = data.transactions.where((t) => t.id == chosen[1]).firstOrNull;
+      pairs = a == null || b == null ? const [] : [(a, b)];
+    } else {
+      bool said(Transaction t) =>
+          leg(t) &&
+          (amount == null || t.amountMinor == amount) &&
+          (day == null || _sameDay(t.date, day)) &&
+          (d.targetId == null || t.id == d.targetId) &&
+          (amount != null || day != null || d.targetId != null || shown.contains(t.id)) &&
+          t.date.isAfter(now.subtract(const Duration(days: 120)));
+      final found = <String, (Transaction, Transaction)>{};
+      for (final t in data.transactions.where(said)) {
+        for (final o in data.transactions) {
+          if (o.id == t.id || !leg(o) || o.amountMinor != t.amountMinor || o.date.difference(t.date).inDays.abs() > 3) continue;
+          if (t.type.countsAsIncome == o.type.countsAsIncome || o.sourceAccountId == t.sourceAccountId) continue;
+          if (classify(t, o, data).kind != MatchKind.transfer) continue;
+          final (debit, credit) = t.type.countsAsIncome ? (o, t) : (t, o);
+          found['${debit.id}|${credit.id}'] = (debit, credit);
+        }
+      }
+      pairs = found.values.toList();
+      // The movements on screen, when they make a pair, are the ones meant.
+      final onScreen = pairs.where((p) => shown.contains(p.$1.id) || shown.contains(p.$2.id)).toList();
+      if (onScreen.isNotEmpty) pairs = onScreen;
+      pairs.sort((a, b) => b.$1.date.compareTo(a.$1.date));
+    }
+    String side(Transaction t) => '${t.type.countsAsIncome ? '+' : '−'}${money(t.amountMinor)} en ${data.account(t.sourceAccountId)?.name ?? ''} («${shortConcept(t)}»)';
+    if (pairs.isEmpty) {
+      _draft = null;
+      return AssistantMessage('No encuentro las dos partes: ${amount == null ? 'un cargo' : 'un cargo de ${money(amount)}'} en una cuenta tuya y el mismo importe '
+          'abonado en otra${day == null ? '' : ' hacia el ${_when(day, now)}'}. No he cambiado nada. Si solo hay un apunte, ábrelo y cámbialo a traspaso.');
+    }
+    if (pairs.length > 1) {
+      return _ask(d, PendingField.target, '¿Cuál de estas es la transferencia entre tus cuentas?', [
+        for (final (a, b) in pairs.take(6))
+          ('${a.date.day}/${a.date.month} · ${data.account(a.sourceAccountId)?.name ?? ''} → ${data.account(b.sourceAccountId)?.name ?? ''} · ${money(a.amountMinor)}',
+              'target:${a.id}|${b.id}'),
+      ]);
+    }
+    final (debit, credit) = pairs.single;
+    final check = classify(debit, credit, data);
+    if (check.kind != MatchKind.transfer) {
+      _draft = null;
+      return AssistantMessage('No puedo unirlos: ${check.blocked ?? ''}');
+    }
+    final j = joined(MatchCase(MatchKind.transfer, debit, credit), data, now);
+    final from = data.account(j.fields['sourceAccountID'] as String?), to = data.account(j.fields['destinationAccountID'] as String?);
+    final month = calc.monthlySummary(debit.date);
+    final rawKept = record?.call('transactions', j.kept.id), rawRemoved = record?.call('transactions', j.removed.id);
+    final before = data.category(debit.categoryId) ?? data.category(credit.categoryId);
+    return d.preview = AssistantPreview(
+      id: d.previewId ??= newId(),
+      kind: PreviewKind.existing,
+      title: 'Transferencia entre tus cuentas · ${money(debit.amountMinor)}',
+      lines: [
+        ('Desde', from?.name ?? ''),
+        ('A', to?.name ?? ''),
+        ('Fecha', _when(debit.date, now)),
+        ('Apuntes', '${side(debit)} y ${side(credit)}'),
+      ],
+      effects: [
+        'Los dos apuntes quedan como una sola transferencia, con sus dos referencias del banco: una nueva descarga no los vuelve a crear.',
+        'Saldos sin cambio: ${from?.name ?? ''} ${money(from == null ? 0 : calc.balance(from))} · ${to?.name ?? ''} ${money(to == null ? 0 : calc.balance(to))}.',
+        'Ingresos de ${_monthName(debit.date)}: ${money(month.incomeMinor)} → ${money(month.incomeMinor - (credit.type.countsAsIncome ? credit.amountMinor : 0))} · '
+            'Gastos: ${money(month.expenseMinor)} → ${money(month.expenseMinor - (debit.type.countsAsExpense ? debit.amountMinor : 0))}.',
+        'Tu patrimonio no cambia: el dinero solo pasa de una cuenta tuya a otra.',
+        if (before != null && j.fields['categoryID'] == null) 'Deja de contar en «${before.name}».',
+      ],
+      operation: batchOperation([
+        Operation('patch', {'id': j.kept.id, 'fields': j.fields}),
+        deleteOperation(j.removed),
+      ]),
+      targetId: j.kept.id,
+      undoOperation: rawKept == null || rawRemoved == null ? null : MergeTrace(at: now, kind: MatchKind.transfer, kept: rawKept, removed: rawRemoved).undo(now),
+    );
+  }
+
+  static String _monthName(DateTime d) =>
+      const ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][d.month - 1];
 
   /// Existing incomes that may be a loan's money: of exactly [total], not linked to anything, from two months before.
   List<Transaction> _loanIncomes(Finances data, int total, DateTime now) => [
@@ -3487,6 +3613,12 @@ class AssistantSession {
         try {
           p = await propose!(listTitle(t.descriptionText, isBanking: t.isBanking), t.type);
         } catch (_) {}
+      }
+      // Without the person's evidence, the model or a known brand: what the concept says it is («Alimentacion …» is
+      // food), only when it is clear among the person's own categories. Always a proposal to confirm.
+      if (p == null && usefulConcept(t)) {
+        final (found, clear) = hintedCategories(listTitle(t.descriptionText, isBanking: t.isBanking), data, (c) => !c.isArchived && categorySupports(c, t.type));
+        if (clear) p = (found.single.id, 'meaning');
       }
       final c = data.category(p?.$1);
       final fits = c != null && !c.isArchived && categorySupports(c, t.type);

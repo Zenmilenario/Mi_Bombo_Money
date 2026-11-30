@@ -256,10 +256,28 @@ Operation? rememberRule(String phrase, TransactionType type, Category category, 
 // ---------------------------------------------------------------- own transfers
 
 class OwnTransferPair {
-  OwnTransferPair(this.debit, this.credit);
+  OwnTransferPair(this.debit, this.credit, {this.unique = true, this.evidence = false, this.days = 0});
   final Transaction debit;
   final Transaction credit;
+
+  /// The only counterpart on each side (another charge or credit of that amount and days makes it ambiguous).
+  final bool unique;
+
+  /// A bank text says it is a transfer or names the other account (its name or its bank).
+  final bool evidence;
+
+  /// Days between the two bookings.
+  final int days;
+
+  /// Joined without asking: unique, at most two days apart, with evidence, and neither side carries a decision of the
+  /// person (a category other than a transfer one, a reserve). Everything else is proposed for review.
+  bool get unequivocal => unique && evidence && days <= 2 && _free(debit) && _free(credit);
+
+  static bool _free(Transaction t) => t.categoryId == null && t.reservedFundId == null && t.reservedAmountMinor == null;
 }
+
+/// Words a bank uses for a transfer. «Bizum» is to other people: never evidence of an own transfer.
+const _transferWords = ['transferencia', 'transf', 'traspaso', 'trans inm', 'trf', 'transfer'];
 
 List<String> bankKeys(String? value) {
   if (value == null) return const [];
@@ -278,24 +296,23 @@ String encodedKeys(List<String> keys) {
   return unique.length == 1 ? unique.single : 'enable-keys:${jsonEncode(unique)}';
 }
 
-/// Swift `ownTransferPairs`: a charge in one linked account and the same amount credited in another one,
-/// at most two days apart, with exactly one candidate on each side, and no transfer already recorded.
+/// The two sides of a transfer between own accounts (Swift `ownTransferPairs`, widened 30/11/2026): a charge in one
+/// linked account and the same amount credited in another one, at most three days apart, as candidates. Equal
+/// amount, opposite sides and close dates make a candidate, never a join on their own: [OwnTransferPair.unequivocal]
+/// says which can be joined without asking. A side that already has a category is still a candidate (the bank's
+/// download or the automatic categories may have given it one); several counterparts give every pair, for review.
 List<OwnTransferPair> ownTransferPairs(Finances data) {
   bool leg(Transaction t) {
     final account = data.account(t.sourceAccountId);
-    final category = data.category(t.categoryId);
     return (t.type == TransactionType.expense || t.type == TransactionType.income) &&
         t.destinationAccountId == null &&
         t.amountMinor > 0 &&
         account != null &&
         account.bankIdentityKey != null &&
         !account.isArchived &&
-        t.reservedFundId == null &&
-        t.reservedAmountMinor == null &&
         t.recurringMovementId == null &&
         t.externalId == null &&
         t.duplicateState == 'none' &&
-        (category == null || category.kind == CategoryKind.transfer) &&
         bankKeys(t.bankEntryKey).length == 1;
   }
 
@@ -306,19 +323,33 @@ List<OwnTransferPair> ownTransferPairs(Finances data) {
       d.amountMinor == c.amountMinor &&
       d.sourceAccountId != c.sourceAccountId &&
       data.account(d.sourceAccountId)?.currencyCode == data.account(c.sourceAccountId)?.currencyCode &&
-      d.date.difference(c.date).inSeconds.abs() <= 2 * 86400;
+      d.date.difference(c.date).inSeconds.abs() <= 3 * 86400;
+  bool names(Transaction t, Account? other) {
+    if (other == null) return false;
+    final text = ' ${normalizeText('${t.descriptionText} ${t.notes}')} ';
+    if (text.contains(' bizum ')) return false;
+    if (_transferWords.any((w) => text.contains(' $w'))) return true;
+    final bank = data.institutionName(other.institutionId);
+    final words = {...normalizeText(other.name).split(' '), ...normalizeText(bank ?? '').split(' ')}.where((w) => w.length >= 5);
+    return words.any((w) => text.contains(' $w '));
+  }
+
   final pairs = <OwnTransferPair>[];
   for (final debit in debits) {
     final options = credits.where((c) => near(debit, c)).toList();
-    if (options.length != 1 || debits.where((d) => near(d, options.single)).length != 1) continue;
-    final credit = options.single;
-    final recorded = data.transactions.any((t) =>
-        t.type == TransactionType.transfer &&
-        t.amountMinor == debit.amountMinor &&
-        t.sourceAccountId == debit.sourceAccountId &&
-        t.destinationAccountId == credit.sourceAccountId &&
-        t.date.difference(debit.date).inSeconds.abs() <= 2 * 86400);
-    if (!recorded) pairs.add(OwnTransferPair(debit, credit));
+    for (final credit in options) {
+      final recorded = data.transactions.any((t) =>
+          t.type == TransactionType.transfer &&
+          t.amountMinor == debit.amountMinor &&
+          t.sourceAccountId == debit.sourceAccountId &&
+          t.destinationAccountId == credit.sourceAccountId &&
+          t.date.difference(debit.date).inSeconds.abs() <= 2 * 86400);
+      if (recorded) continue;
+      final unique = options.length == 1 && debits.where((d) => near(d, credit)).length == 1;
+      final evidence = names(debit, data.account(credit.sourceAccountId)) || names(credit, data.account(debit.sourceAccountId));
+      final days = DateTime(debit.date.year, debit.date.month, debit.date.day).difference(DateTime(credit.date.year, credit.date.month, credit.date.day)).inDays.abs();
+      pairs.add(OwnTransferPair(debit, credit, unique: unique, evidence: evidence, days: days));
+    }
   }
   pairs.sort((a, b) => a.debit.date.compareTo(b.debit.date));
   return pairs;

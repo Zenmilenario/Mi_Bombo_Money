@@ -92,6 +92,15 @@ MatchCase? unequivocalRepeat(Finances data, Set<String> reported, {Set<String> k
   return null;
 }
 
+/// The next own transfer that can be joined without asking (`OwnTransferPair.unequivocal`), not kept apart.
+MatchCase? unequivocalOwnTransfer(Finances data, {Set<String> keptApart = const {}}) {
+  for (final p in ownTransferPairs(data).where((p) => p.unequivocal)) {
+    final c = MatchCase(MatchKind.transfer, p.debit, p.credit);
+    if (!keptApart.contains(c.id) && classify(p.debit, p.credit, data).kind == MatchKind.transfer) return c;
+  }
+  return null;
+}
+
 /// Why two records cannot be joined, or null when they can (with the kind of join).
 ({MatchKind? kind, String? blocked}) classify(Transaction a, Transaction b, Finances data) {
   if (a.id == b.id) return (kind: null, blocked: 'Es el mismo movimiento.');
