@@ -683,7 +683,7 @@ class RecurringDueScreen extends StatelessWidget {
                   if (transfer) row('A', destination?.name ?? 'Sin cuenta'),
                   if (!transfer) row('Categoría', data.category(rule.categoryId)?.name ?? 'Sin categoría'),
                   row('Se repite', '${rule.frequency.title}${rule.isActive ? '' : ' (inactivo)'}'),
-                  if (rule.postsAutomatically == true) row('Se apunta solo', 'Sí, al abrir la app (no en cuentas conectadas al banco)'),
+                  if (rule.postsAutomatically == true) row('Se apunta solo', repository.isAdministrator ? 'Sí, al abrir la app (no en cuentas conectadas al banco)' : 'Sí'),
                 ]),
               ),
             ),
@@ -734,10 +734,11 @@ class RecurringDueScreen extends StatelessWidget {
               icon: const Icon(Icons.edit_outlined),
               label: const Text('Editar o desactivar el cargo programado'),
             ),
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text('Abrir este aviso no registra nada: solo lo hacen los botones de arriba.', style: TextStyle(fontSize: 12, color: hint)),
-            ),
+            if (repository.isAdministrator)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('Abrir este aviso no registra nada: solo lo hacen los botones de arriba.', style: TextStyle(fontSize: 12, color: hint)),
+              ),
           ];
         },
       );

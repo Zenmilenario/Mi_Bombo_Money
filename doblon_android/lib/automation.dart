@@ -414,7 +414,8 @@ List<CompanionNote> companionNotes(Finances data, DateTime now,
     int overBudget = 0,
     String budgetMonth = '',
     Set<String> keptApart = const {},
-    Set<String> disabledCommitments = const {}}) {
+    Set<String> disabledCommitments = const {},
+    bool concise = false}) {
   final notes = <CompanionNote>[];
   // A bank permission about to expire: renewing it takes a minute, letting it expire stops the downloads.
   for (final (:bank, :days) in renewals) {
@@ -508,7 +509,7 @@ List<CompanionNote> companionNotes(Finances data, DateTime now,
       notes.add(CompanionNote(
           id: 'commitment:${t.id}',
           title: 'Pago de ${money(t.amountMinor)} cubierto solo en parte',
-          detail: 'La reserva paga ${money(t.reservedAmountMinor ?? 0)}; la otra vez cubrió el pago entero',
+          detail: concise ? 'La reserva paga ${money(t.reservedAmountMinor ?? 0)}' : 'La reserva paga ${money(t.reservedAmountMinor ?? 0)}; la otra vez cubrió el pago entero',
           tab: 1));
       continue;
     }
@@ -516,8 +517,10 @@ List<CompanionNote> companionNotes(Finances data, DateTime now,
     notes.add(CompanionNote(
         id: 'commitment:${t.id}',
         title: 'Pago de ${money(t.amountMinor)} sin su reserva',
-        detail: 'La otra vez lo pagaste con «${m.fund!.name}». '
-            '${m.reserveAvailable > 0 ? 'Tiene ${money(m.reserveAvailable)} en esa cuenta; faltan ${money(m.reserveShort)}' : 'No tiene dinero en la cuenta que lo pagó'}',
+        detail: concise
+            ? 'Falta dinero en «${m.fund!.name}»'
+            : 'La otra vez lo pagaste con «${m.fund!.name}». '
+                '${m.reserveAvailable > 0 ? 'Tiene ${money(m.reserveAvailable)} en esa cuenta; faltan ${money(m.reserveShort)}' : 'No tiene dinero en la cuenta que lo pagó'}',
         tab: 1));
   }
   final soon = now.add(const Duration(days: 3));

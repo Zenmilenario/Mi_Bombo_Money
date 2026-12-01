@@ -162,6 +162,13 @@ void main() {
       bool shows(String text) => find.byType(Text).evaluate().any((e) => ((e.widget as Text).data ?? (e.widget as Text).textSpan?.toPlainText() ?? '').contains(text));
       expect(shows('Desde: Nómina + uso corriente'), isTrue);
       expect(shows('A: Inversión + rentabilidad'), isTrue);
+      // A guest sees the main effect and the rest one tap away, under «Ver detalle».
+      if (encrypted) {
+        expect(shows('Ingresos de noviembre'), isFalse);
+        await tester.ensureVisible(find.text('Ver detalle'));
+        await tester.tap(find.text('Ver detalle'));
+        await settle(tester, 3);
+      }
       expect(shows('Ingresos de noviembre'), isTrue, reason: 'The effect before and after');
       expect(find.textContaining('¿De qué importe'), findsNothing);
       expect(count(), before, reason: 'Nothing changes before confirming');

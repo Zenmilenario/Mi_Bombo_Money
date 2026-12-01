@@ -69,9 +69,12 @@ class _LearnedCategoryButtonState extends State<LearnedCategoryButton> {
 
 /// «Reconocimiento de inversión» in a bank movement (Swift `TransactionOperationReviewCard`).
 class OperationReviewCard extends StatefulWidget {
-  const OperationReviewCard({super.key, required this.repository, required this.transaction});
+  const OperationReviewCard({super.key, required this.repository, required this.transaction, this.compact = false});
   final FinanceRepository repository;
   final Transaction transaction;
+
+  /// For a guest: what the movement is and the buttons, without the training texts and switches.
+  final bool compact;
   @override
   State<OperationReviewCard> createState() => _OperationReviewCardState();
 }
@@ -190,8 +193,9 @@ class _OperationReviewCardState extends State<OperationReviewCard> {
           Row(children: [
             Icon(Icons.auto_awesome, color: pulso.accent),
             const SizedBox(width: 8),
-            const Expanded(child: Text('Reconocimiento de inversión', style: TextStyle(fontWeight: FontWeight.w700))),
+            Expanded(child: Text(widget.compact ? '¿Qué es este movimiento?' : 'Reconocimiento de inversión', style: const TextStyle(fontWeight: FontWeight.w700))),
           ]),
+          if (!widget.compact) ...[
           const Text('La IA aprende de lo que confirmas', style: caption),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -205,6 +209,7 @@ class _OperationReviewCardState extends State<OperationReviewCard> {
           Text(
               '${status.savedExamples} ejemplos de correcciones guardados en este perfil. La aplicación automática requiere ejemplos suficientes y aciertos al comprobar periodos posteriores.',
               style: caption),
+          ],
           if (status.automaticallyApplied) ...[
             const SizedBox(height: 10),
             const Row(children: [
@@ -212,8 +217,9 @@ class _OperationReviewCardState extends State<OperationReviewCard> {
               SizedBox(width: 6),
               Text('Corregido automáticamente por la IA', style: TextStyle(fontWeight: FontWeight.w600)),
             ]),
-            Text('Esta acción había acertado ${status.validatedPredictions} comprobaciones temporales. Revisa el tipo, la categoría y la cuenta de destino.',
-                style: caption),
+            if (!widget.compact)
+              Text('Esta acción había acertado ${status.validatedPredictions} comprobaciones temporales. Revisa el tipo, la categoría y la cuenta de destino.',
+                  style: caption),
             OutlinedButton(onPressed: _undo, child: const Text('Deshacer corrección y enseñar a la IA')),
           ],
           const SizedBox(height: 10),
@@ -223,20 +229,21 @@ class _OperationReviewCardState extends State<OperationReviewCard> {
               const SizedBox(width: 6),
               Expanded(child: Text('Identificado: ${confirmed.title}', style: const TextStyle(fontWeight: FontWeight.w600))),
             ]),
-            Text(confirmed.explanation, style: caption),
+            if (!widget.compact) Text(confirmed.explanation, style: caption),
           ] else if (prediction != null) ...[
             Row(children: [
               const Icon(Icons.auto_awesome, size: 18),
               const SizedBox(width: 6),
               Expanded(child: Text('Propuesta de IA: ${prediction.kind.title}', style: const TextStyle(fontWeight: FontWeight.w600))),
             ]),
-            Text(
+            if (!widget.compact)
+              Text(
                 prediction.usesContext
                     ? 'Propuesta por contexto de tus ejemplos confirmados. La fecha y el importe no demuestran por sí solos el tipo de operación.'
                     : 'Propuesta aprendida del concepto. Revisa la información del banco antes de confirmar.',
                 style: caption),
             OutlinedButton(onPressed: () => _confirm(prediction.kind), child: const Text('Confirmar identificación')),
-          ] else
+          ] else if (!widget.compact)
             const Text('No hay evidencia suficiente para proponer un tipo. Puedes identificarlo consultando el detalle del banco; esa decisión ayuda a aprender.',
                 style: caption),
           PopupMenuButton<OperationKind?>(
@@ -250,11 +257,14 @@ class _OperationReviewCardState extends State<OperationReviewCard> {
               child: Row(children: [
                 Icon(Icons.sell_outlined, color: pulso.accent),
                 const SizedBox(width: 8),
-                Text(confirmed == null ? 'Identificar operación' : 'Corregir identificación', style: TextStyle(color: pulso.accent, fontWeight: FontWeight.w600)),
+                Flexible(
+                    child: Text(confirmed == null ? 'Identificar operación' : 'Corregir identificación',
+                        style: TextStyle(color: pulso.accent, fontWeight: FontWeight.w600))),
               ]),
             ),
           ),
-          const Text(
+          if (!widget.compact)
+            const Text(
               'Identificar el beneficio guarda su etiqueta. Corregir el tipo, la categoría o el destino del movimiento también enseña la acción que deseas para futuros apuntes. El aprendizaje se comparte con tus otros dispositivos.',
               style: caption),
           if (confirmed == OperationKind.saveback)

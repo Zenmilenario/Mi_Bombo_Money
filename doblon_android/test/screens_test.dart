@@ -187,7 +187,9 @@ void main() {
         },
       ],
     });
+    // The training card of each movement is the administrator's; a guest sees it only in an account with its investment account.
     final repository = repositoryWith(data)
+      ..isAdministrator = true
       ..learning = Learning()
       ..bankActivity = {
         'enable:x': BankActivity(observedAt: DateTime.now(), currency: 'EUR', bookedBalance: 98800, availableBalance: 96300, pendingMovements: const [

@@ -34,9 +34,11 @@ class _CommitmentsScreenState extends State<CommitmentsScreen> {
                 ? const Center(child: Text('Abre tus finanzas para verlos.'))
                 : ListView(padding: const EdgeInsets.all(16), children: [
                     Text(
-                        'Cuando llega un pago nuevo del mismo comercio, en la misma cuenta y por un importe parecido, le pongo la categoría '
-                        'y la reserva que elegiste la última vez. La reserva solo si tiene el dinero en la cuenta que paga. '
-                        'Es una regla sobre tus propias decisiones, no un modelo: si corriges el último pago, uso tu corrección.',
+                        widget.repository.isAdministrator
+                            ? 'Cuando llega un pago nuevo del mismo comercio, en la misma cuenta y por un importe parecido, le pongo la categoría '
+                                'y la reserva que elegiste la última vez. La reserva solo si tiene el dinero en la cuenta que paga. '
+                                'Es una regla sobre tus propias decisiones, no un modelo: si corriges el último pago, uso tu corrección.'
+                            : 'Un recibo igual que otro anterior recibe su misma categoría y reserva.',
                         style: TextStyle(color: hint)),
                     const SizedBox(height: 12),
                     if (list.isEmpty) const Text('Todavía no hay ninguno.'),

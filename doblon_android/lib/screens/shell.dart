@@ -217,6 +217,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
         budgetMonth: '${now.year}-${now.month}',
         keptApart: ReconcileStore.instance.keptApart,
         disabledCommitments: repository.learning?.commitmentsOff ?? const {},
+        concise: !repository.isAdministrator,
         renewals: [
           for (final connection in repository.bankConnections)
             if (permissionExpiresSoon(connection, now)) (bank: connection.bank, days: permissionDaysLeft(connection, now)!),

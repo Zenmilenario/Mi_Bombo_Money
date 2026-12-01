@@ -112,6 +112,30 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   void _hideKeyboard() => FocusScope.of(context).unfocus();
 
+  /// What a card changes: everything for the administrator; for a guest the first line, the rest under «Ver detalle».
+  List<Widget> _effects(List<String> effects, Color hint) {
+    Widget line(String e) => Text(e, style: TextStyle(fontSize: 12, color: hint));
+    if (widget.repository.isAdministrator || effects.length <= 1) return [for (final e in effects) line(e)];
+    return [
+      line(effects.first),
+      // Its own Material: the tile's ink shows over the card's colour.
+      Material(
+        type: MaterialType.transparency,
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            dense: true,
+            visualDensity: VisualDensity.compact,
+            title: Text('Ver detalle', style: TextStyle(fontSize: 12, color: hint)),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: [for (final e in effects.skip(1)) line(e)],
+          ),
+        ),
+      ),
+    ];
+  }
+
   /// Older cards of a draft that changed (corrected, set aside or cancelled) can no longer be confirmed.
   void _retireOld(CardState why, String reason) {
     for (final e in _entries) {
@@ -174,8 +198,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
         final saved = (op.data['ops'] as List).length + preview.automatic.length;
         final pending = preview.items.length - saved;
         if (mounted) {
-          setState(() => _entries.add(_Entry.reply(AssistantMessage(
-              'Clasificados: $saved de ${preview.items.length}.${pending > 0 ? ' Siguen pendientes $pending de esta selección.' : ''}'))));
+          setState(() => _entries.add(_Entry.reply(
+              AssistantMessage('Clasificados: $saved de ${preview.items.length}.${pending > 0 ? ' Siguen pendientes $pending de esta selección.' : ''}'))));
         }
       }
     } catch (error) {
@@ -217,7 +241,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Future<void> _undo(_Entry entry, AssistantPreview preview) async {
     final op = session.undo(preview, widget.repository.finances!, _now);
     if (op == null) {
-      setState(() => _entries.add(_Entry.reply(AssistantMessage('Ya no se puede deshacer desde aquí: algo depende de ello (por ejemplo, pagos hechos con esa reserva).'))));
+      setState(() => _entries
+          .add(_Entry.reply(AssistantMessage('Ya no se puede deshacer desde aquí: algo depende de ello (por ejemplo, pagos hechos con esa reserva).'))));
       return;
     }
     await widget.repository.apply(op);
@@ -293,7 +318,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 data.account(record.sourceAccountId)?.name ?? '',
                 data.category(record.categoryId)?.name ?? 'Sin categoría',
               ].where((p) => p.isNotEmpty).join(' · '),
-            ], transactions: [record])));
+            ], transactions: [
+              record
+            ])));
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _toEnd());
   }
@@ -433,7 +460,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   ],
                 ),
               const SizedBox(height: 6),
-              for (final e in reply.effects) Text(e, style: TextStyle(fontSize: 12, color: hint)),
+              ..._effects(reply.effects, hint),
               for (final w in reply.warnings)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
@@ -449,7 +476,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
               else if (!done)
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   FilledButton(onPressed: entry.busy || entry.inForm ? null : () => _confirm(entry, reply), child: const Text('Confirmar')),
-                  if (reply.kind != PreviewKind.categories && reply.kind != PreviewKind.batch && reply.kind != PreviewKind.setting && reply.kind != PreviewKind.delete)
+                  if (reply.kind != PreviewKind.categories &&
+                      reply.kind != PreviewKind.batch &&
+                      reply.kind != PreviewKind.setting &&
+                      reply.kind != PreviewKind.delete)
                     OutlinedButton(onPressed: entry.busy || entry.inForm ? null : () => _correct(entry, reply), child: const Text('Corregir')),
                   TextButton(onPressed: entry.busy || entry.inForm ? null : () => _cancel(entry, reply), child: const Text('Cancelar')),
                 ])
@@ -562,8 +592,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
           type: MaterialType.transparency,
           child: InkWell(
             borderRadius: BorderRadius.circular(Pulso.compactRadius),
-            onTap: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => TransactionDetailScreen(repository: widget.repository, transactionId: t.id))),
+            onTap: () =>
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => TransactionDetailScreen(repository: widget.repository, transactionId: t.id))),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -572,8 +602,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     child: Text(shortConcept(t), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
                   ),
                   const SizedBox(width: 8),
-                  Text('${income ? '+' : '−'}${money(t.amountMinor)}',
-                      style: TextStyle(fontWeight: FontWeight.w600, color: income ? pulso.income : null)),
+                  Text('${income ? '+' : '−'}${money(t.amountMinor)}', style: TextStyle(fontWeight: FontWeight.w600, color: income ? pulso.income : null)),
                 ]),
                 Text([format.format(t.date), data.account(t.sourceAccountId)?.name ?? ''].where((p) => p.isNotEmpty).join(' · '),
                     style: TextStyle(fontSize: 12, color: hint)),
@@ -598,7 +627,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           ...note,
           Text(reply.title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-          for (final e in reply.effects) Text(e, style: TextStyle(fontSize: 12, color: hint)),
+          ..._effects(reply.effects, hint),
           for (final item in reply.items) card(item),
           const SizedBox(height: 10),
           if (entry.retired != null && !entry.confirmed)
@@ -611,7 +640,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
               ),
               TextButton(onPressed: entry.busy ? null : () => _cancel(entry, reply), child: const Text('Cancelar')),
               if (reply.automatic.isNotEmpty && !entry.undone)
-                TextButton(onPressed: () => _undoAutomatic(entry, reply.automatic), child: Text('Deshacer ${reply.automatic.length} automática${reply.automatic.length == 1 ? '' : 's'}')),
+                TextButton(
+                    onPressed: () => _undoAutomatic(entry, reply.automatic),
+                    child: Text('Deshacer ${reply.automatic.length} automática${reply.automatic.length == 1 ? '' : 's'}')),
             ])
           else if (!entry.undone)
             Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: () => _undo(entry, reply), child: const Text('Deshacer'))),

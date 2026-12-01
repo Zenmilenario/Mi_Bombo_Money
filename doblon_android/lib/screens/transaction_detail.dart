@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../saveback.dart' show savebackAccount;
 import 'package:intl/intl.dart';
 
 import '../auto_category.dart';
@@ -257,7 +259,11 @@ class _Detail extends StatelessWidget {
           Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(t.notes))),
         ],
         const SizedBox(height: 12),
-        OperationReviewCard(repository: repository, transaction: t),
+        if (repository.isAdministrator)
+          OperationReviewCard(repository: repository, transaction: t)
+        // A guest sees it only where it means something: a movement of an account with its investment account.
+        else if (savebackAccount(t, data) != null)
+          OperationReviewCard(repository: repository, transaction: t, compact: true),
       ]),
     );
   }
