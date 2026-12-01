@@ -34,6 +34,7 @@ import 'auto_category.dart' show AutoCategory, usefulConcept;
 import 'automation.dart' show matchRule, rememberRule, ruleText;
 import 'banking.dart' show referenceSeconds;
 import 'commitments.dart' show commitmentFor, payeeWords;
+import 'saveback.dart';
 import 'budget_edit.dart';
 import 'investments.dart' show linkedFee;
 import 'edits.dart';
@@ -1419,6 +1420,26 @@ class AssistantSession {
         ..also = [];
       return _fromIntent(i, s, calc, now, heldMinor);
     }
+    // «Corrígeme el Saveback del 1 de noviembre a la cuenta de valores»: whatever the interpreter read (a change of the
+    // account of the transfer it was), it is a saved movement being the Saveback: an income in the investment account.
+    final saveback = _any(s.words, ['saveback']) || _phrase(s.plain, ['save back']);
+    const queries = {IntentKind.cancel, IntentKind.courtesy, IntentKind.listMovements, IntentKind.summary, IntentKind.categorize, IntentKind.unknown};
+    if (saveback && !queries.contains(i.kind) && (s.amountMinor != null || s.date != null || i.findAmountMinor != null || i.findDate != null || i.targetId != null || i.kind == IntentKind.editMovement || i.kind == IntentKind.describeExisting)) {
+      final said = _amountsSaid;
+      final amount = i.findAmountMinor ?? i.amountMinor ?? s.amountMinor;
+      i
+        ..findAmountMinor = said == null || amount == null || said.contains(amount) ? amount : s.amountMinor
+        ..amountMinor = null
+        ..findDate = i.findDate ?? i.date ?? s.date
+        ..date = null
+        ..accountId = null
+        ..accountText = null
+        ..role = 'saveback'
+        ..categoryId = null
+        ..kind = IntentKind.describeExisting
+        ..also = [];
+      return _fromIntent(i, s, calc, now, heldMinor);
+    }
     if (s.ownTransfer && i.kind != IntentKind.cancel && i.kind != IntentKind.courtesy) {
       final said = _amountsSaid;
       final amount = i.findAmountMinor ?? i.amountMinor ?? s.amountMinor;
@@ -1771,7 +1792,7 @@ class AssistantSession {
           // «El ingreso de 4.378 € es del préstamo» read as a change that changes nothing: it says what the movement is.
           if (i.kind == IntentKind.editMovement && i.amountMinor == null && i.date == null && i.accountId == null && (i.categoryId == null || !_saidOrOffered(i.categoryId!)) && i.clearCategory != true) {
             final role = i.role ?? _roleOf(s, _incomingOf(s));
-            if (role == 'loanReceived' || role == 'loanUse' || role == 'instalment' || role == 'roundUp') {
+            if (role == 'loanReceived' || role == 'loanUse' || role == 'instalment' || role == 'roundUp' || role == 'saveback') {
               d
                 ..kind = IntentKind.describeExisting
                 ..role = role;
@@ -1808,7 +1829,8 @@ class AssistantSession {
         if (d.kind == IntentKind.describeExisting) {
           d.incoming = i.scope == QueryScope.income ? true : (i.scope == QueryScope.expenses ? false : _incomingOf(s));
           // What the sentence itself says the movement is (a Round up) prevails over a generic reading.
-          d.role = _roleOf(s, d.incoming) == 'roundUp' ? 'roundUp' : (d.role ?? i.role ?? _roleOf(s, d.incoming));
+          final said = _roleOf(s, d.incoming);
+          d.role = said == 'roundUp' || said == 'saveback' ? said : (d.role ?? i.role ?? said);
           d.date = i.date ?? i.findDate;
           // The amount it is found by («el ingreso de 4.378 €») is the movement's, never a new one.
           d.amountMinor ??= i.findAmountMinor;
@@ -2819,6 +2841,8 @@ class AssistantSession {
     if (s.fromReserve) return 'reserve';
     // «El de 12,15 es el Round up»: own money set aside by rounding payments, never new income.
     if (_any(s.words, ['roundup', 'redondeo*']) || _phrase(s.plain, ['round up'])) return 'roundUp';
+    // «El de 12,15 es el Saveback»: a reward paid into the investment plan, not cash.
+    if (_any(s.words, ['saveback']) || _phrase(s.plain, ['save back'])) return 'saveback';
     if (s.ownTransfer) return 'ownTransfer';
     final loan = _any(s.words, ['prestamo*', 'credito', 'financiacion']);
     if (loan && (incoming == true || _any(s.words, ['recib*', 'ingres*', 'concedi*', 'dieron', 'dio', 'abono*', 'entrada*']))) return 'loanReceived';
@@ -2837,6 +2861,7 @@ class AssistantSession {
     final data = calc.data;
     if (d.role == 'ownTransfer') return _nextOwnTransfer(d, calc, now);
     if (d.role == 'reserve') return _nextFromReserve(d, calc, now);
+    if (d.role == 'saveback') return _nextSaveback(d, calc, now);
     if (d.role == 'roundUp') {
       // Own money moved: its other side, if it is among the person's accounts, makes it a transfer between them.
       d.role = 'ownTransfer';
@@ -3280,6 +3305,78 @@ class AssistantSession {
       undoOperation: Operation('patch', {
         'id': t.id,
         'fields': {'reservedFundID': t.reservedFundId, 'reservedAmountMinor': t.reservedAmountMinor, 'updatedAt': stamp}
+      }),
+    );
+  }
+
+  /// A movement said to be the Saveback: an income (a reward) in the investment account of the same bank, never cash.
+  /// Found by its amount (and day), the ones on screen first; several are asked.
+  Future<AssistantReply> _nextSaveback(_Draft d, FinanceCalculator calc, DateTime now) async {
+    final data = calc.data;
+    final amount = d.amountMinor ?? d.findAmountMinor;
+    var target = data.transactions.where((t) => t.id == d.targetId).firstOrNull;
+    if (target == null) {
+      final day = d.date ?? d.findDate;
+      if (amount == null && day == null) return _ask(d, PendingField.amount, '¿De qué importe es el Saveback?');
+      var found = [
+        for (final t in data.transactions)
+          if ((amount == null || t.amountMinor == amount) &&
+              (day == null || _sameDay(t.date, day)) &&
+              t.date.isAfter(now.subtract(const Duration(days: 92))) &&
+              savebackAccount(t, data) != null)
+            t
+      ];
+      final shown = {for (final t in _shownMovements) t.id};
+      if (found.any((t) => shown.contains(t.id))) found = found.where((t) => shown.contains(t.id)).toList();
+      if (found.isEmpty) {
+        _draft = null;
+        return AssistantMessage('No encuentro ningún movimiento${amount == null ? '' : ' de ${money(amount)}'} en una cuenta con su cuenta de inversión. No he cambiado nada.');
+      }
+      if (found.length > 1) return _ask(d, PendingField.target, '¿Cuál de estos es el Saveback?', [for (final t in found.take(6)) (_label(t, data), 'target:${t.id}')]);
+      target = found.single;
+      d.targetId = target.id;
+    }
+    final t = target;
+    final op = savebackOperation(t, data, now);
+    final investment = savebackAccount(t, data);
+    if (op == null || investment == null) {
+      _draft = null;
+      return AssistantMessage(investment == null
+          ? 'No sé en qué cuenta de inversión entra: crea la cuenta de valores de ese banco y vuelve a decírmelo.'
+          : 'Ese movimiento ya está como Saveback en ${investment.name}. No hay nada que cambiar.');
+    }
+    final cash = data.account(t.sourceAccountId);
+    final cashEffect = t.type.countsAsIncome ? -t.amountMinor : (t.sourceAccountId == investment.id ? 0 : t.amountMinor);
+    final reward = rewardCategory(data);
+    final stamp = referenceSeconds(now);
+    return d.preview = AssistantPreview(
+      id: d.previewId ??= newId(),
+      kind: PreviewKind.existing,
+      title: 'Saveback · ${money(t.amountMinor)}',
+      lines: [
+        ('Movimiento', _label(t, data)),
+        ('Queda como', 'Ingreso en ${investment.name}'),
+        ('Categoría', reward?.name ?? data.category(t.categoryId)?.name ?? 'Sin categoría'),
+      ],
+      effects: [
+        'El banco lo paga directamente en tu plan: no pasa por tu efectivo.',
+        if (cash != null && cash.id != investment.id && cashEffect != 0)
+          'Saldo de ${cash.name}: ${money(calc.balance(cash))} → ${money(calc.balance(cash) + cashEffect)} (${cashEffect < 0 ? 'no entró ahí' : 'no salió de ahí'}).',
+        'Saldo de ${investment.name}: ${money(calc.balance(investment))} → ${money(calc.balance(investment) + (t.type.countsAsIncome || t.destinationAccountId != investment.id ? t.amountMinor : 0))}.',
+        'Cuenta una vez, como recompensa; no se crea ningún movimiento.',
+      ],
+      operation: op,
+      targetId: t.id,
+      undoOperation: Operation('patch', {
+        'id': t.id,
+        'fields': {
+          'typeRaw': t.type.name,
+          'sourceAccountID': t.sourceAccountId,
+          'destinationAccountID': t.destinationAccountId,
+          'categoryID': t.categoryId,
+          'fingerprint': t.fingerprint,
+          'updatedAt': stamp,
+        }
       }),
     );
   }

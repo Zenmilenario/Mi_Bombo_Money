@@ -10,6 +10,7 @@ import '../data.dart';
 import '../learning.dart';
 import '../models.dart';
 import '../presentation.dart' show listTitle;
+import '../saveback.dart';
 import '../theme.dart';
 
 /// "Usar propuesta de IA: …" for a movement without category (Swift review card and form).
@@ -123,6 +124,14 @@ class _OperationReviewCardState extends State<OperationReviewCard> {
   Future<void> _confirm(OperationKind? kind) async {
     try {
       await learning!.confirmKind(kind, widget.transaction, data!);
+      // A Saveback is a reward paid into the plan: it goes to the investment account as income, and stays identified.
+      final move = kind == OperationKind.saveback ? savebackOperation(widget.transaction, data!, DateTime.now()) : null;
+      if (move != null) {
+        await widget.repository.apply(move);
+        final moved = data!.transactions.where((t) => t.id == widget.transaction.id).firstOrNull;
+        if (moved != null) await learning!.confirmKind(kind, moved, data!);
+        _termsMessage = 'Apuntado como ingreso en ${data!.account(moved?.sourceAccountId)?.name ?? 'la cuenta de inversión'}: no pasa por tu efectivo.';
+      }
       _error = null;
       widget.repository.changed();
       await _load(force: true);
@@ -251,7 +260,7 @@ class _OperationReviewCardState extends State<OperationReviewCard> {
           if (confirmed == OperationKind.saveback)
             const Padding(
               padding: EdgeInsets.only(top: 6),
-              child: Text('Comprueba el abono de la recompensa, la retención y la inversión neta. Esta etiqueta no crea un ingreso en efectivo ni elimina un cargo bancario.',
+              child: Text('El Saveback lo paga el banco directamente en tu plan: queda como ingreso en la cuenta de inversión, sin pasar por tu efectivo. Comprueba la retención y la inversión neta.',
                   style: caption),
             ),
           ExpansionTile(

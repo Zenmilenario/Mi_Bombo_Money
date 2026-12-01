@@ -12,6 +12,7 @@ import 'package:doblon/edits.dart';
 import 'package:doblon/finance.dart';
 import 'package:doblon/learning.dart';
 import 'package:doblon/models.dart';
+import 'package:doblon/saveback.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final now = DateTime(2026, 12, 1, 9);
@@ -248,18 +249,86 @@ void main() {
       expect(applyAuto(doc).where((a) => a.transactionId == 'a' || a.transactionId == 'b'), isEmpty);
     });
 
-    test('«el de 12,15 es el saveback»: a reward, its category; «el de 24,38 son intereses»: interest', () async {
+    test('«el de 12,15 es el saveback»: without an investment account of that bank nothing is guessed; «el de 24,38 son intereses»: interest', () async {
       final doc = credits();
-      final s = AssistantSession(newId: () => 'x');
-      final p = await s.say('El de 12,15 es el saveback', FinanceCalculator(Finances.fromDocument(doc)), now) as AssistantPreview;
-      expect(p.targetId, 'b');
-      applyOperation(doc, s.confirm(p, Finances.fromDocument(doc))!);
-      expect(row(doc, 'b')['categoryID'], 'recompensas');
+      final r = await AssistantSession(newId: () => 'x').say('El de 12,15 es el saveback', FinanceCalculator(Finances.fromDocument(doc)), now);
+      expect(r, isA<AssistantMessage>().having((m) => m.text, 'text', allOf(contains('cuenta de inversión'), contains('No he cambiado nada'))));
+      expect(row(doc, 'b')['sourceAccountID'], 'inv');
       final s2 = AssistantSession(newId: () => 'y');
       final q = await s2.say('El de 24,38 son intereses', FinanceCalculator(Finances.fromDocument(doc)), now) as AssistantPreview;
       expect(q.targetId, 'a');
       applyOperation(doc, s2.confirm(q, Finances.fromDocument(doc))!);
       expect(row(doc, 'a')['categoryID'], 'intereses');
+    });
+
+    // The broker pays the Saveback into the plan: it never goes through the cash. Reported as a cash credit (December)
+    // or as a cash debit moved to the investments (November), it becomes an income in the investment account.
+    Map<String, dynamic> broker() {
+      final doc = credits();
+      (doc['institutions'] as List).add({'id': 'broker', 'name': 'Bróker Ficticio'});
+      for (final a in (doc['accounts'] as List).cast<Map<String, dynamic>>()) {
+        if (a['id'] == 'inv') a['institutionID'] = 'broker';
+      }
+      (doc['accounts'] as List).add({'id': 'valores', 'name': 'Cuenta de valores', 'typeRaw': 'investment', 'openingDate': 0, 'institutionID': 'broker'});
+      rows(doc).add(tx('nov-sb', DateTime(2026, 11, 1), 'transfer', 271, 'Movimiento bancario', account: 'inv', to: 'valores'));
+      return doc;
+    }
+
+    for (final (sentence, id, cashChange) in [('El de 12,15 es el saveback', 'b', -1215), ('El de 2,71 fue el saveback', 'nov-sb', 271)]) {
+      test('«$sentence»: an income in the investment account, the cash as the broker says', () async {
+        final doc = broker();
+        final data = Finances.fromDocument(doc);
+        final calc = FinanceCalculator(data);
+        final cash = calc.balance(data.account('inv')!), invested = calc.balance(data.account('valores')!);
+        final amount = (row(doc, id)['amountMinor'] as num).toInt();
+        final income = calc.monthlySummary(DateTime(2026, id == 'b' ? 12 : 11)).incomeMinor;
+        final s = AssistantSession(newId: () => 'x');
+        final p = await s.say(sentence, calc, now) as AssistantPreview;
+        expect(p.title, startsWith('Saveback'));
+        expect(p.targetId, id);
+        final count = rows(doc).length;
+        applyOperation(doc, s.confirm(p, data)!);
+        expect((row(doc, id)['typeRaw'], row(doc, id)['sourceAccountID'], row(doc, id)['destinationAccountID'], row(doc, id)['categoryID']),
+            ('income', 'valores', null, 'recompensas'));
+        expect(rows(doc).length, count, reason: 'Nothing new is recorded');
+        expect(row(doc, id)['bankEntryKey'], isNotNull, reason: 'Its bank reference stays');
+        final after = FinanceCalculator(Finances.fromDocument(doc));
+        expect(after.balance(after.data.account('inv')!), cash + cashChange, reason: 'The cash as the broker says');
+        expect(after.balance(after.data.account('valores')!), invested + (id == 'b' ? amount : 0), reason: 'The plan gets it (once)');
+        expect(after.monthlySummary(DateTime(2026, id == 'b' ? 12 : 11)).incomeMinor, income + (id == 'b' ? 0 : amount), reason: 'Counted once, as a reward');
+        applyOperation(doc, s.undo(p, after.data, now)!);
+        expect(row(doc, id)['sourceAccountID'], 'inv', reason: 'Undone');
+      });
+    }
+
+    test('as on the phone: «corrígeme el saveback del 1 de noviembre a la cuenta de valores», read as a change of account', () async {
+      final doc = broker();
+      rows(doc).add(tx('juego', DateTime(2026, 11, 1), 'expense', 4499, 'Tienda de juegos', account: 'inv'));
+      final s = AssistantSession(
+          newId: () => 'x',
+          // The first sentence read as a change of the account; the answer, offline (the rules read it).
+          remote: (context) async {
+            final marker = RegExp(r'CUENTA_\d+').allMatches('${context['sentence']}').lastOrNull?.group(0);
+            return marker == null ? (intent: null, error: 'network') : (intent: AssistantIntent.fromJson({'kind': 'editMovement', 'account': marker}), error: null);
+          });
+      final calc = FinanceCalculator(Finances.fromDocument(doc));
+      final q = await s.say('Corrígeme el saveback del 1 de noviembre a la cuenta de valores', calc, now);
+      expect(q, isA<AssistantQuestion>().having((q) => q.text, 'text', contains('Saveback')), reason: 'Only which one, on that day');
+      final p = await s.say('2,71 del 1 de noviembre', calc, now) as AssistantPreview;
+      expect(p.title, startsWith('Saveback'));
+      applyOperation(doc, s.confirm(p, Finances.fromDocument(doc))!);
+      expect((row(doc, 'nov-sb')['typeRaw'], row(doc, 'nov-sb')['sourceAccountID'], row(doc, 'nov-sb')['destinationAccountID']), ('income', 'valores', null));
+    });
+
+    test('identified as Saveback in the operation card: the same move (shared function)', () {
+      final doc = broker();
+      final data = Finances.fromDocument(doc);
+      final t = data.transactions.firstWhere((t) => t.id == 'b');
+      expect(savebackAccount(t, data)?.id, 'valores');
+      applyOperation(doc, savebackOperation(t, data, now)!);
+      final moved = Finances.fromDocument(doc).transactions.firstWhere((t) => t.id == 'b');
+      expect((moved.type, moved.sourceAccountId), (TransactionType.income, 'valores'));
+      expect(savebackOperation(moved, Finances.fromDocument(doc), now), isNull, reason: 'Already there: nothing to change twice');
     });
 
     test('a Round up is own money: never a new income; with its other side it is a transfer between own accounts', () async {
