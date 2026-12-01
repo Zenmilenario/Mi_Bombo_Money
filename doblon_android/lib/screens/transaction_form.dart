@@ -223,6 +223,23 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     } on FileSystemException catch (_) {}
   }
 
+  /// A new type keeps the money's direction: a credit (money that came into its account) turned into a transfer arrives
+  /// in that account and asks where it came from, instead of leaving it (which silently counted the money twice the
+  /// other way: −x where the bank says +x). Back to an income or expense, the account is where it was.
+  void _changeType(TransactionType next) {
+    final cameIn = draft.type.countsAsIncome;
+    if (next == TransactionType.transfer && draft.type != TransactionType.transfer && cameIn) {
+      draft
+        ..destinationAccountId = draft.sourceAccountId
+        ..sourceAccountId = null;
+    } else if (draft.type == TransactionType.transfer && next != TransactionType.transfer && draft.sourceAccountId == null && draft.destinationAccountId != null) {
+      draft
+        ..sourceAccountId = draft.destinationAccountId
+        ..destinationAccountId = null;
+    }
+    draft.type = next;
+  }
+
   /// For a payment or a move, the reserves that have money in the chosen account (plus the one already used by this
   /// movement); for an income, every reserve it can be set aside for.
   List<Widget> _reserveFields() {
@@ -339,8 +356,14 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
                           ? TransactionType.income
                           : draft.type
                 },
-                onSelectionChanged: (value) => setState(() => draft.type = value.first),
+                onSelectionChanged: (value) => setState(() => _changeType(value.first)),
               ),
+              if (draft.type == TransactionType.transfer && draft.sourceAccountId == null && draft.destinationAccountId != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text('El dinero entró en ${data.account(draft.destinationAccountId)?.name ?? 'esta cuenta'}: elige de qué cuenta salió.',
+                      style: TextStyle(color: pulso.warning, fontSize: 13)),
+                ),
               const SizedBox(height: 16),
               TextField(
                 controller: _amount,
@@ -370,6 +393,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
+                // Rebuilt when the type moves the account from one side to the other.
+                key: ValueKey('desde-${draft.type.name}-${draft.sourceAccountId}'),
                 initialValue: draft.sourceAccountId,
                 isExpanded: true,
                 decoration: InputDecoration(labelText: draft.type == TransactionType.transfer ? 'Desde' : 'Cuenta', border: const OutlineInputBorder()),
@@ -379,6 +404,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
               if (draft.type == TransactionType.transfer) ...[
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
+                  key: ValueKey('hacia-${draft.destinationAccountId}'),
                   initialValue: draft.destinationAccountId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Hacia', border: OutlineInputBorder()),
