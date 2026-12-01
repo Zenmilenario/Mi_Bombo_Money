@@ -485,7 +485,13 @@ class AccountDetailScreen extends StatelessWidget {
                   Text(money(balance, currency: account.currencyCode), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
                   if (account.bankIdentityKey != null) Text('Conectada con tu banco', style: TextStyle(color: pulso.accent)),
                   const SizedBox(height: 12),
-                  if (account.bankIdentityKey == null)
+                  // Also a linked account whose bank sends no balance (Trade Republic): only its own app says it.
+                  if (account.bankIdentityKey != null && bankBalanceLabel(account, data.snapshots, DateTime.now()) == 'Sin saldo del banco')
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text('Este banco no envía el saldo: si no cuadra, pon el que ves en su app.', style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor)),
+                    ),
+                  if (account.bankIdentityKey == null || bankBalanceLabel(account, data.snapshots, DateTime.now()) == 'Sin saldo del banco')
                     OutlinedButton.icon(
                       icon: const Icon(Icons.edit_note),
                       label: const Text('Actualizar saldo'),
