@@ -14,6 +14,7 @@ import 'dart:math' as math;
 
 import 'automation.dart' show matchRule, ruleText;
 import 'banking.dart' show referenceSeconds, sha256Hex;
+import 'assistant.dart' show hintedCategories;
 import 'brand_catalogue.dart';
 import 'edits.dart';
 import 'models.dart';
@@ -171,6 +172,28 @@ class CategoryModel {
   ];
 }
 
+/// Where a category proposal comes from, in the order they are tried (`Learning.categoryProposal`).
+const proposalSources = ['model', 'brand', 'meaning'];
+
+String proposalSourceTitle(String source) => switch (source) {
+      'model' => 'Modelo',
+      'brand' => 'Catálogo de marcas',
+      'meaning' => 'Significado del concepto',
+      _ => source,
+    };
+
+/// The last proposal: what the concept means, when it is clear among the person's categories («Frutería …» →
+/// Supermercado). Never invents a category.
+({String categoryId, String source})? meaningProposal(String text, TransactionType type, Finances data) {
+  if (type == TransactionType.transfer) return null;
+  // As for brands: a Bizum to a colleague «at Mercadona» or a transfer is not a purchase there. An income may say
+  // «abono» or «nómina» (that is what it is), but a Bizum is a person, not its meaning.
+  final words = letterWords(text);
+  if (type.countsAsExpense ? words.any(_notAPurchase.contains) : words.contains('bizum')) return null;
+  final (found, clear) = hintedCategories(text, data, (c) => !c.isArchived && categorySupports(c, type));
+  return clear ? (categoryId: found.single.id, source: 'meaning') : null;
+}
+
 // ================================================================ metrics
 
 /// The category proposal's track record: accepted and corrected by source, chosen without proposal, and per category
@@ -185,7 +208,8 @@ class CategoryMetrics {
     final total = CategoryMetrics();
     int n(Object? v) => v is num ? v.toInt() : 0;
     for (final entry in entries) {
-      for (final source in ['model', 'brand']) {
+      for (final source in proposalSources) {
+        if (source == 'meaning' && (entry['accepted'] as Map?)?[source] == null && (entry['corrected'] as Map?)?[source] == null) continue;
         total.accepted[source] = (total.accepted[source] ?? 0) + n((entry['accepted'] as Map?)?[source]);
         total.corrected[source] = (total.corrected[source] ?? 0) + n((entry['corrected'] as Map?)?[source]);
       }
@@ -204,7 +228,10 @@ class CategoryMetrics {
   /// Semicolon CSV, like the rest of the app's exports.
   String toCsv() => [
         'Tipo;Origen o categoría;Aceptadas;Corregidas',
-        for (final source in ['model', 'brand']) 'Origen;${source == 'model' ? 'Modelo' : 'Catálogo de marcas'};${accepted[source] ?? 0};${corrected[source] ?? 0}',
+        // The shared format (Tests/Fixtures/shared_learning_cases.json): model and brand always, the meaning once counted.
+        for (final source in proposalSources)
+          if (source != 'meaning' || accepted.containsKey(source) || corrected.containsKey(source))
+            'Origen;${proposalSourceTitle(source)};${accepted[source] ?? 0};${corrected[source] ?? 0}',
         for (final entry in (categories.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))) 'Categoría;${entry.key};${entry.value.$1};${entry.value.$2}',
         'Sin propuesta;Elegidas a mano;$manual;0',
       ].join('\n');
@@ -993,7 +1020,13 @@ class Learning {
   Future<String?> suggestCategory(String text, TransactionType type, Finances data) async =>
       (await categoryProposal(text, type, data))?.categoryId;
 
-  /// The proposal and where it comes from: the model ("model") or, when the model has none, the brand catalogue ("brand").
+  /// THE proposal of a category for a concept, the same everywhere: the form, the movement's detail, «Aplicar las
+  /// propuestas», the CSV import and the chat (1 December 2026; before, only the chat used the meaning). In order:
+  ///  1. the model trained with the person's movements ("model");
+  ///  2. a known brand, when the person has its category ("brand");
+  ///  3. what the concept means, when it is clear among the person's categories ("meaning": `hintedCategories`).
+  /// Always a proposal to confirm. What is applied without asking (the person's rule, history and recurring
+  /// payments) is `autoCategories`, before this.
   Future<({String categoryId, String source})?> categoryProposal(String text, TransactionType type, Finances data) async {
     if (type == TransactionType.transfer || CategoryModel.tokens(text).isEmpty) return null;
     final (expenses, income) = await categoryModels(data);
@@ -1001,11 +1034,13 @@ class Learning {
     final allowed = data.categories.where((c) => categorySupports(c, type)).map((c) => c.id).toSet();
     final learnt = model?.predict(text, allowed)?.categoryId;
     if (learnt != null) return (categoryId: learnt, source: 'model');
-    if (!type.countsAsExpense) return null;
     // Only when the model has nothing to propose: a known brand gives its category, if the person has it.
-    final brand = brandCategory(text);
-    final matches = data.categories.where((c) => brand != null && allowed.contains(c.id) && ruleText(c.name) == ruleText(brand)).toList();
-    return matches.length == 1 ? (categoryId: matches.single.id, source: 'brand') : null;
+    if (type.countsAsExpense) {
+      final brand = brandCategory(text);
+      final matches = data.categories.where((c) => brand != null && allowed.contains(c.id) && ruleText(c.name) == ruleText(brand)).toList();
+      if (matches.length == 1) return (categoryId: matches.single.id, source: 'brand');
+    }
+    return meaningProposal(text, type, data);
   }
 
   /// Swift `TransactionLearning.examples`: invented examples for the starter categories, every confirmed
@@ -1084,7 +1119,7 @@ class Learning {
     }
     // Every counter is written, also those at zero, so both apps read the same entry.
     for (final counts in [accepted, corrected]) {
-      for (final source in ['model', 'brand']) {
+      for (final source in ['model', 'brand', if (counts.containsKey('meaning')) 'meaning']) {
         counts[source] = n(counts[source]);
       }
     }

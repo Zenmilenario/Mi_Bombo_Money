@@ -24,6 +24,7 @@ class LearnedCategoryButton extends StatefulWidget {
 
 class _LearnedCategoryButtonState extends State<LearnedCategoryButton> {
   Category? _proposal;
+  String? _source;
   String? _for;
 
   Future<void> _load() async {
@@ -43,9 +44,12 @@ class _LearnedCategoryButtonState extends State<LearnedCategoryButton> {
       if (kind != null && kind != OperationKind.ordinary) return;
     }
     // The same cleaned concept the model learnt from (as on the iPhone), not the raw bank text.
-    final id = await learning.suggestCategory(listTitle(t.descriptionText, isBanking: t.isBanking), t.type, data);
+    final proposal = await learning.categoryProposal(listTitle(t.descriptionText, isBanking: t.isBanking), t.type, data);
     if (!mounted || _for != key) return;
-    setState(() => _proposal = data.category(id));
+    setState(() {
+      _proposal = data.category(proposal?.categoryId);
+      _source = proposal?.source;
+    });
   }
 
   @override
@@ -61,7 +65,7 @@ class _LearnedCategoryButtonState extends State<LearnedCategoryButton> {
           await widget.repository.categorize([widget.transaction], proposal);
         },
         icon: const Icon(Icons.auto_awesome),
-        label: Text('Usar propuesta de IA: ${proposal.name}'),
+        label: Text(_source == 'meaning' ? 'Usar propuesta por el concepto: ${proposal.name}' : 'Usar propuesta de IA: ${proposal.name}'),
       ),
     );
   }
@@ -362,7 +366,7 @@ class AiMetricsScreen extends StatelessWidget {
                     Card(
                       child: Column(children: [
                         ListTile(title: const Text('Propuestas aceptadas'), trailing: Text('${m.acceptedTotal} de ${m.proposals} · ${share(m.acceptedTotal, m.proposals)}')),
-                        for (final (source, label) in [('model', 'Del modelo'), ('brand', 'Del catálogo de marcas')])
+                        for (final (source, label) in [('model', 'Del modelo'), ('brand', 'Del catálogo de marcas'), ('meaning', 'Del significado del concepto')])
                           ListTile(
                               dense: true,
                               title: Text(label),
@@ -476,7 +480,7 @@ class _ReviewProposalsScreenState extends State<ReviewProposalsScreen> {
                           value: selected.contains(p.transaction.id),
                           onChanged: busy ? null : (v) => setState(() => v == true ? selected.add(p.transaction.id) : selected.remove(p.transaction.id)),
                           title: Text(listTitle(p.transaction.descriptionText, isBanking: p.transaction.isBanking), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text('${p.category.name}${p.source == 'brand' ? ' · por la marca' : ''}'),
+                          subtitle: Text('${p.category.name}${p.source == 'brand' ? ' · por la marca' : (p.source == 'meaning' ? ' · por lo que dice el concepto' : '')}'),
                         ),
                     ]),
                   ),

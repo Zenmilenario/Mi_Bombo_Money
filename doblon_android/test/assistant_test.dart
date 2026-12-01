@@ -209,7 +209,7 @@ void main() {
       final calc = FinanceCalculator(data());
       final fuel = await session().say('Gasté 50 € de gasolina con la Visa Oro', calc, now) as AssistantPreview;
       expect(line(fuel, 'Categoría'), 'Combustible (propuesta)');
-      expect(fuel.proposal!.source, 'hint');
+      expect(fuel.proposal!.source, 'meaning', reason: 'The same source name as everywhere else (was «hint» in the chat only)');
       final learnt = await session(learnt: {'Gasolinera': 'ocio'}).say('Gasté 30 en la gasolinera en efectivo', calc, now) as AssistantPreview;
       expect(line(learnt, 'Categoría'), 'Ocio (propuesta)', reason: 'What this person usually does wins over a generic hint');
       expect(learnt.proposal!.source, 'model');

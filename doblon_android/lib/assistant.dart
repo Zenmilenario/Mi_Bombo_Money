@@ -37,6 +37,7 @@ import 'commitments.dart' show commitmentFor, payeeWords;
 import 'saveback.dart';
 import 'budget_edit.dart';
 import 'investments.dart' show linkedFee;
+import 'learning.dart' show meaningProposal;
 import 'edits.dart';
 import 'finance.dart';
 import 'installments.dart';
@@ -1586,6 +1587,17 @@ class AssistantSession {
     return d.kind == IntentKind.income || d.incoming == true ? TransactionType.income : TransactionType.expense;
   }
 
+  /// The app's one proposal for a concept (`Learning.categoryProposal`: model, brand, meaning). Without the learning
+  /// (rules only, or it fails), the meaning still proposes, as everywhere.
+  Future<(String, String)?> _proposal(String text, TransactionType type, Finances data) async {
+    try {
+      final p = propose == null ? null : await propose!(text, type);
+      if (p != null) return p;
+    } catch (_) {}
+    final m = meaningProposal(text, type, data);
+    return m == null ? null : (m.categoryId, m.source);
+  }
+
   /// The person's categories that fit what they say a movement is, best evidence first: the one named, their own
   /// rule, their own learning (and known brands), then what the thing is («un ordenador»: technology, else
   /// shopping). Returns them and whether the first is clear enough to propose without asking.
@@ -1598,8 +1610,9 @@ class AssistantSession {
     if (named != null && !inHint) return ([named], true);
     final rule = matchRule(hint, type, data);
     if (rule != null && fits(rule)) return ([rule], true);
-    final learnt = propose == null ? null : await propose!(hint, type);
-    final own = learnt == null ? null : data.category(learnt.$1);
+    // The model or a brand (the meaning is weighed below, with every category that fits, not only the clear one).
+    final learnt = await _proposal(hint, type, data);
+    final own = learnt == null || learnt.$2 == 'meaning' ? null : data.category(learnt.$1);
     if (own != null && fits(own)) return ([own], true);
     final (found, clear) = hintedCategories(hint, data, fits);
     if (named == null) return (found, clear);
@@ -2532,8 +2545,9 @@ class AssistantSession {
       d.categoryDecided = true;
       final concept = d.concept;
       if (concept != null) {
+        // The person's rule, then the app's one proposal (model, brand, meaning).
         final rule = matchRule(concept, type, data);
-        final learnt = rule == null && propose != null ? await propose!(concept, type) : null;
+        final learnt = rule == null ? await _proposal(concept, type, data) : null;
         if (rule != null) {
           d.categoryId = rule.id;
           d.proposal = (categoryName: rule.name, source: 'rule');
@@ -2541,11 +2555,9 @@ class AssistantSession {
           d.categoryId = learnt.$1;
           d.proposal = (categoryName: data.category(learnt.$1)!.name, source: learnt.$2);
         } else {
-          final (found, clear) = hintedCategories(concept, data, (c) => categorySupports(c, type));
-          if (clear) {
-            d.categoryId = found.single.id;
-            d.proposal = (categoryName: found.single.name, source: 'hint');
-          } else if (found.isNotEmpty) {
+          // No single proposal: when the meaning fits several of the person's categories, only those are asked.
+          final (found, _) = hintedCategories(concept, data, (c) => categorySupports(c, type));
+          if (found.isNotEmpty) {
             return _ask(d, PendingField.category, '¿En qué categoría lo pongo?', [
               for (final c in found.take(4)) (c.name, c.id),
               for (final c in data.categories.where((c) => !c.isArchived && categorySupports(c, type) && !found.contains(c)).take(4)) (c.name, c.id),
@@ -3894,18 +3906,8 @@ class AssistantSession {
         items.add(CategoryItem(t, categoryId: evidence.categoryId, source: evidence.source));
         continue;
       }
-      (String, String)? p;
-      if (usefulConcept(t) && propose != null) {
-        try {
-          p = await propose!(listTitle(t.descriptionText, isBanking: t.isBanking), t.type);
-        } catch (_) {}
-      }
-      // Without the person's evidence, the model or a known brand: what the concept says it is («Alimentacion …» is
-      // food), only when it is clear among the person's own categories. Always a proposal to confirm.
-      if (p == null && usefulConcept(t)) {
-        final (found, clear) = hintedCategories(listTitle(t.descriptionText, isBanking: t.isBanking), data, (c) => !c.isArchived && categorySupports(c, t.type));
-        if (clear) p = (found.single.id, 'meaning');
-      }
+      // The same proposal as the rest of the app (model, brand, meaning); always to confirm.
+      final p = usefulConcept(t) ? await _proposal(listTitle(t.descriptionText, isBanking: t.isBanking), t.type, data) : null;
       final c = data.category(p?.$1);
       final fits = c != null && !c.isArchived && categorySupports(c, t.type);
       items.add(CategoryItem(t, categoryId: fits ? c.id : null, source: fits ? p!.$2 : null));

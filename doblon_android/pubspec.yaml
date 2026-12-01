@@ -1,7 +1,7 @@
 name: doblon
 description: Doblón. Tus finanzas con la misma cuenta en el iPhone y en Android.
 publish_to: none
-version: 0.56.0+69
+version: 0.57.0+70
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
