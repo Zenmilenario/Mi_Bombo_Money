@@ -71,6 +71,30 @@ Validación local del lote: 76 pruebas Flutter correctas, `flutter analyze` sin 
   - **Fase 2, frases libres (0.40.0):** en Ajustes › A tu gusto, «Frases libres con Don Bigotes» (apagado por defecto y para cada persona, con su aviso de qué se envía). Activado, cada frase nueva se interpreta en el servidor con Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, plan gratuito) a través del Worker (`BankingBackend/src/assistant.mjs`, ruta `POST /v1/assistant/interpret`), que exige la sesión de Supabase de la persona, limita a 40 frases al día por persona y 110 para todo el servidor (por debajo de las 10.000 neuronas gratuitas) y valida la respuesta contra un esquema cerrado. Se envían la frase, la fecha de hoy, los nombres de cuentas, tarjetas, categorías y pagos a plazos, la última consulta y el borrador en palabras; nunca saldos, movimientos, IBAN ni conceptos del banco. Nada se guarda ni se registra en el servidor. La app vuelve a validar la intención y la resuelve con las mismas reglas, preguntas, vista previa y confirmación que antes; las respuestas a una pregunta (cuenta, categoría…) se entienden en el móvil sin gastar frases. Si el modelo falla, no hay conexión o se agota el cupo, sigue con las reglas y lo dice.
   - **Borrador coherente (0.41.0):** con un borrador abierto, cada frase lo actualiza salvo que abra claramente otro tema (una pregunta o consulta, u otra operación con su propio importe). El importe solo cambia si la frase habla de dinero (€, euros, importe, total) o si es lo que se preguntó; en un plan, un número dentro de una fecha es el día, nunca el importe ni las cuotas. Si dicen el día sin el mes («el 5 de cada mes»), pregunta solo el mes con fechas concretas; «a primeros», «a mediados» o «el día que quieras» se proponen como una fecha concreta para confirmar. Lo que no entiende no reinicia ni aparta el borrador: vuelve a preguntar el dato que falta. Lo apartado por un cambio de tema real vuelve con «Seguir con lo apartado». El intérprete externo recibe el borrador en palabras con la pregunta pendiente e instrucciones para responder con una corrección; su respuesta pasa por las mismas guardas.
   - **Límite de las reglas y mejora preparada:** las reglas entienden las formulaciones previstas y sus variaciones, no cualquier frase. La intención que produce el intérprete es un esquema cerrado (`assistantIntentSchema`, validado por `AssistantIntent.fromJson`); la fase 2 (Cloudflare Workers AI gratuito, decidida el 25/11) solo tendría que rellenarlo. No está activada ni desplegada.
+- **Pagos que se repiten con su categoría y su reserva** (0.52.0):
+  - **Mismo compromiso aunque cambie la referencia:** un recibo nuevo del mismo comercio (las palabras que lo nombran, sin referencias, fechas ni importes), en la misma cuenta, del mismo tipo y con un importe parecido (hasta un 10 % o 1 € de diferencia) recibe lo que decidiste la última vez:
+    - **la categoría:** salvo que una regla tuya o tu historial den otra;
+    - **la reserva:** solo si tiene el dinero en la cuenta que paga ese día, porque lo movió allí un traspaso real ligado a la reserva.
+
+    La categoría y el origen del dinero son decisiones separadas.
+  - **Cuando algo no cuadra, se pregunta:**
+    - con un importe muy distinto, no se aplica nada;
+    - si la reserva no tiene el dinero en esa cuenta, se aplica solo la categoría y Don Bigotes avisa de lo que falta, sin inventar traspasos ni saldo reservado;
+    - si un pago queda cubierto solo en parte cuando el anterior lo estaba entero, también avisa.
+  - **No es un modelo:** la evidencia son tus propios movimientos ya decididos, que se sincronizan, sobreviven a un reinicio y llegan a todos los dispositivos. Gana la última decisión, así que una corrección se respeta. Ni los borradores ni lo cancelado cuentan.
+  - **Ajustes › Pagos que se repiten:** muestra los compromisos, lo que aplican y en cuántos pagos se basan. Cada uno se puede desactivar en todos tus dispositivos (en el aprendizaje compartido solo se guarda una huella, no el concepto). Para cambiar lo que aplica, se cambia su último pago.
+  - **Deshacer:** lo aplicado se puede quitar desde el detalle del movimiento, categoría y reserva juntas, y no se vuelve a aplicar.
+  - **En el chat, «el adeudo de … hay que sacarlo del dinero reservado»** paga con la reserva el cargo que ya existe, nunca un gasto nuevo:
+    - lo encuentra por su comercio, importe y fecha, mirando primero los movimientos mostrados;
+    - si hay varios, pregunta cuál, y responder «el de … de 977,50» sigue el mismo flujo;
+    - la tarjeta muestra el cargo, la reserva, lo que cubre, lo que queda sin cubrir y su efecto (el saldo del banco no cambia, la reserva en esa cuenta baja y deja de contar como gasto del día a día y de su presupuesto);
+    - solo cubre lo que la reserva tiene en la cuenta que pagó; si no tiene nada, dice dónde está su dinero;
+    - se puede deshacer.
+  - **Saveback, intereses y Round up:** el banco solo manda «Movimiento bancario», así que nada se asigna por importe, signo o fecha.
+    - «El de 12,15 es el saveback» propone tu categoría de recompensas, y «el de 24,38 son intereses», la de intereses.
+    - «Es el round up» nunca lo convierte en un ingreso nuevo: si su otra parte está en otra cuenta tuya, prepara la transferencia entre ellas; si no, lo dice y no cambia nada.
+  - **Un error corregido:** una palabra como «academia» ya no se toma por el verbo «añade».
+  - **Movimientos con el texto muy grande:** el importe y la categoría pasan debajo del concepto en vez de cortarse a la derecha.
 - **Transferencias entre tus cuentas y categorías por lo que dice el concepto** (0.51.0):
   - **Detección de las dos partes:** un cargo en una cuenta tuya conectada y el mismo importe abonado en otra, como mucho con 3 días de diferencia, forman una pareja candidata.
     - Antes se descartaba cualquier apunte con una categoría que no fuera de traspaso (por ejemplo, «Otros gastos») y cualquier importe con dos opciones. Ahora todas las parejas posibles se proponen en «Revisar y unir» y en el aviso de Don Bigotes.

@@ -88,6 +88,10 @@ class TransactionTile extends StatelessWidget {
     // A movement is in the currency of the account it comes from.
     final currency = source?.currencyCode ?? 'EUR';
     final accountText = t.type == TransactionType.transfer ? '${source?.name ?? 'Cuenta'} → ${destination?.name ?? 'Cuenta'}' : (source?.name ?? 'Cuenta');
+    final amountText = t.type == TransactionType.transfer ? money(t.amountMinor, currency: currency) : money(signed, signed: true, currency: currency);
+    final stateText = t.awaitsBank ? 'Pendiente del banco' : (t.type == TransactionType.transfer ? 'Transferencia' : (category?.name ?? 'Sin categoría'));
+    // With very large text the right column does not fit beside the title: amount and state go under it.
+    final large = MediaQuery.textScalerOf(context).scale(10) > 15;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 12),
       // The category's own icon, as on the iPhone; without category, the direction of the money.
@@ -102,17 +106,22 @@ class TransactionTile extends StatelessWidget {
       subtitle: Builder(builder: (context) {
         // Only what is pending is flagged; «Sin categoría» already shows on the right, without a warning colour.
         final issues = pendingIssues(t, category);
-        if (issues.isEmpty) return Text(accountText, maxLines: 1, overflow: TextOverflow.ellipsis);
-        return Text('$accountText · ${issues.first.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: pulso.warning));
+        final line = issues.isEmpty
+            ? Text(accountText, maxLines: large ? 2 : 1, overflow: TextOverflow.ellipsis)
+            : Text('$accountText · ${issues.first.title}', maxLines: large ? 2 : 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: pulso.warning));
+        if (!large) return line;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          line,
+          Text(amountText, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+          Text(stateText, style: TextStyle(color: t.awaitsBank ? pulso.warning : Theme.of(context).hintColor)),
+        ]);
       }),
-      trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Text(t.type == TransactionType.transfer ? money(t.amountMinor, currency: currency) : money(signed, signed: true, currency: currency),
-            style: TextStyle(fontWeight: FontWeight.w700, color: color)),
-        Text(
-          t.awaitsBank ? 'Pendiente del banco' : (t.type == TransactionType.transfer ? 'Transferencia' : (category?.name ?? 'Sin categoría')),
-          style: TextStyle(fontSize: 11, color: t.awaitsBank ? pulso.warning : Theme.of(context).hintColor),
-        ),
-      ]),
+      trailing: large
+          ? null
+          : Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(amountText, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+              Text(stateText, style: TextStyle(fontSize: 11, color: t.awaitsBank ? pulso.warning : Theme.of(context).hintColor)),
+            ]),
     );
   }
 }

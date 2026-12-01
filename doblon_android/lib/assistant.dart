@@ -33,6 +33,7 @@ import 'assistant_selection.dart';
 import 'auto_category.dart' show AutoCategory, usefulConcept;
 import 'automation.dart' show matchRule, rememberRule, ruleText;
 import 'banking.dart' show referenceSeconds;
+import 'commitments.dart' show commitmentFor, payeeWords;
 import 'budget_edit.dart';
 import 'investments.dart' show linkedFee;
 import 'edits.dart';
@@ -384,7 +385,8 @@ class Signals {
     final lead = words.skipWhile((w) => _continuations.contains(w)).firstOrNull ?? '';
     question = raw.contains('?') || raw.contains('¿') || _questionWords.contains(lead) || _phrase(plain, ['en que', 'a cuanto']);
     consult = _any(words, _consultVerbs) || _phrase(plain, ['quiero ver', 'dejame ver', 'que hay', 'que tengo']);
-    register = _any(words, _registerVerbs);
+    // A slip in a verb to record keeps its first two letters («apnuta»); «academia» is not «añade».
+    register = words.any((w) => _registerVerbs.any((k) => like(w, k) && w.length >= 2 && w.substring(0, 2) == k.substring(0, 2)));
     summary = _any(words, ['cuanto', 'cuanta', 'total', 'resumen', 'balance']) || _phrase(plain, ['como voy', 'que tal voy', 'como llevo', 'cuanto llevo']);
     listNoun = _any(words, _listNouns) || _phrase(plain, ['que he comprado', 'que he gastado', 'que he pagado', 'en que he gastado', 'que me he gastado', 'que cosas']);
     spend = _any(words, _spend);
@@ -406,7 +408,7 @@ class Signals {
     resume = _any(words, _resumeWords);
     // «El ingreso de 4.378 € es el préstamo», «el cargo de 44,53 era gasolina»: what an existing movement is.
     final refers = _phrase(plain, ['el ingreso de', 'el cargo de', 'el gasto de', 'el movimiento de', 'el pago de', 'el abono de', 'la entrada de',
-          'ese ingreso', 'ese cargo', 'ese gasto', 'ese movimiento', 'ese pago', 'ese abono', 'lo de']) ||
+          'ese ingreso', 'ese cargo', 'ese gasto', 'ese movimiento', 'ese pago', 'ese abono', 'lo de', 'el de', 'la de']) ||
         _any(words, ['clasifica*', 'vincula*', 'asocia*', 'etiqueta*']);
     final says = _phrase(plain, ['es', 'era', 'fue', 'son', 'eran', 'corresponde', 'corresponden', 'viene de', 'es de', 'era de', 'lo use', 'lo he usado']) ||
         _any(words, ['clasifica*', 'vincula*', 'asocia*', 'etiqueta*']);
@@ -420,7 +422,14 @@ class Signals {
         (refers ||
             _phrase(plain, ['el de', 'los de', 'la de', 'las de', 'estos', 'esos', 'estas', 'esas', 'hay dos', 'los dos', 'las dos', 'movimientos', 'apuntes']) ||
             _phrase(plain, ['entre cuentas', 'entre mis cuentas', 'de mis cuentas', 'entre las cuentas', 'de una cuenta a otra', 'cuentas mias']));
-    existing = described || ownTransfer;
+    // «El adeudo de la universidad hay que sacarlo del dinero reservado», «ese cargo págalo con la reserva»: a saved
+    // movement to be paid with a reserve (its money's origin changes; nothing new is recorded).
+    fromReserve = _any(words, ['reserva*', 'reservado*', 'apartado']) &&
+        _any(words, ['saca*', 'sacarlo', 'pag*', 'cubr*', 'usa*', 'descont*', 'carga*', 'quita*', 'cobra*', 'tira*']) &&
+        !register &&
+        (refers ||
+            _phrase(plain, ['el adeudo', 'el recibo', 'el cargo', 'el pago', 'el gasto', 'el de', 'lo de', 'ese', 'este', 'esa', 'esta', 'eso', 'esto']));
+    existing = described || ownTransfer || fromReserve;
     // A condition on which movements («sin categoría», «no tienen categoría», «les falta la categoría»): a category
     // word with a negation shortly before it. And the action of assigning categories to existing movements.
     uncategorized = negatedCategory(words);
@@ -442,7 +451,7 @@ class Signals {
   final int? limit;
   final DateTime? date, dueDate;
   final QueryPeriod? period;
-  late final bool question, consult, register, summary, listNoun, spend, earn, reserve, transfer, plan, pending, paidPast, simulate, continuation, correction, cancel, resume, existing, courtesy, uncategorized, categorize, unsupported, ownTransfer;
+  late final bool question, consult, register, summary, listNoun, spend, earn, reserve, transfer, plan, pending, paidPast, simulate, continuation, correction, cancel, resume, existing, courtesy, uncategorized, categorize, unsupported, ownTransfer, fromReserve;
 
   /// Says something to record or to look up (not only a detail).
   bool get mainIntent => spend || earn || reserve || transfer || plan || consult || listNoun || summary || simulate || register || question || existing || categorize;
@@ -584,6 +593,9 @@ const _hints = <(List<String>, List<String>, bool, List<String>)>[
   (['alquiler', 'hipoteca', 'comunidad', 'arrendamiento'], ['vivienda', 'alquiler', 'hipoteca'], true, []),
   (['luz', 'electricidad', 'gas', 'agua'], ['suministro', 'servicios del hogar', 'energia', 'luz'], true, []),
   (['prestamo', 'credito', 'financiacion'], ['prestamo', 'financ', 'deuda'], true, []),
+  // A reward the bank pays (Saveback, cashback): income of its own, not own money moved.
+  (['saveback', 'cashback', 'recompensa*', 'bonificacion*', 'reward'], ['recompens', 'cashback', 'bonific', 'saveback'], true, []),
+  (['intereses', 'interes', 'remuneracion'], ['interes', 'remunera'], true, []),
 ];
 
 /// The concept of a movement: a known everyday word, or what follows «en», «de» or «para» (not an account, a date
@@ -879,7 +891,7 @@ class CategoryItem {
 
   /// What was proposed first (to count whether the proposal was accepted).
   final String? proposedId, proposedSource;
-  bool get applied => source == 'rule' || source == 'history';
+  bool get applied => source == 'rule' || source == 'history' || source == 'commitment';
 }
 
 /// The concept as a person reads it, short: the first part of a bank text, at most 42 characters.
@@ -996,6 +1008,9 @@ class _Draft {
 
   /// «La categoría» answered to «¿qué cambio?»: the category is proposed (from [hint]) or asked.
   bool wantsCategory = false;
+
+  /// The reserve chosen to pay a saved movement.
+  String? fundId;
 
   /// The income that is the money of the loan this plan repays (linked when the plan is saved).
   String? linkIncomeId;
@@ -1386,6 +1401,24 @@ class AssistantSession {
     // Saved movements said to be a transfer between own accounts: whatever the interpreter read (a list of the category
     // «Transferencias», a change of a movement, a new transfer), it is the reconciliation of those movements, with the
     // amount and day said kept to find them.
+    // A saved movement to be paid with a reserve: never a new expense (the interpreter may read one), with the amount,
+    // day and words said kept to find it.
+    if (s.fromReserve && i.kind != IntentKind.cancel && i.kind != IntentKind.courtesy) {
+      final said = _amountsSaid;
+      final amount = i.findAmountMinor ?? i.amountMinor ?? s.amountMinor;
+      i
+        ..findAmountMinor = said == null || amount == null || said.contains(amount) ? amount : s.amountMinor
+        ..amountMinor = null
+        ..findDate = i.findDate ?? i.date ?? s.date
+        ..date = null
+        ..role = 'reserve'
+        ..concept = null
+        ..purpose = s.raw
+        ..categoryId = null
+        ..kind = IntentKind.describeExisting
+        ..also = [];
+      return _fromIntent(i, s, calc, now, heldMinor);
+    }
     if (s.ownTransfer && i.kind != IntentKind.cancel && i.kind != IntentKind.courtesy) {
       final said = _amountsSaid;
       final amount = i.findAmountMinor ?? i.amountMinor ?? s.amountMinor;
@@ -1738,7 +1771,7 @@ class AssistantSession {
           // «El ingreso de 4.378 € es del préstamo» read as a change that changes nothing: it says what the movement is.
           if (i.kind == IntentKind.editMovement && i.amountMinor == null && i.date == null && i.accountId == null && (i.categoryId == null || !_saidOrOffered(i.categoryId!)) && i.clearCategory != true) {
             final role = i.role ?? _roleOf(s, _incomingOf(s));
-            if (role == 'loanReceived' || role == 'loanUse' || role == 'instalment') {
+            if (role == 'loanReceived' || role == 'loanUse' || role == 'instalment' || role == 'roundUp') {
               d
                 ..kind = IntentKind.describeExisting
                 ..role = role;
@@ -1774,7 +1807,8 @@ class AssistantSession {
         }
         if (d.kind == IntentKind.describeExisting) {
           d.incoming = i.scope == QueryScope.income ? true : (i.scope == QueryScope.expenses ? false : _incomingOf(s));
-          d.role ??= i.role ?? _roleOf(s, d.incoming);
+          // What the sentence itself says the movement is (a Round up) prevails over a generic reading.
+          d.role = _roleOf(s, d.incoming) == 'roundUp' ? 'roundUp' : (d.role ?? i.role ?? _roleOf(s, d.incoming));
           d.date = i.date ?? i.findDate;
           // The amount it is found by («el ingreso de 4.378 €») is the movement's, never a new one.
           d.amountMinor ??= i.findAmountMinor;
@@ -1967,6 +2001,12 @@ class AssistantSession {
         ..pending = null;
       return _next(calc, now, heldMinor);
     }
+    if (value.startsWith('fund:')) {
+      draft
+        ..fundId = value.substring(5)
+        ..pending = null;
+      return _next(calc, now, heldMinor);
+    }
     if (value.startsWith('loancat:')) {
       draft
         ..loanCategory = value.substring(8)
@@ -2102,6 +2142,7 @@ class AssistantSession {
         }
         d.role = _roleOf(s, d.incoming);
         d.planId = _namedPlan(s.raw, data)?.id;
+        if (d.role == 'reserve') d.hint = s.raw;
         final named = namedAccounts(s.raw, data);
         if (named.length == 1) d.accountId = named.single.account.id;
         final category = namedCategory(s.raw, data, (_) => true);
@@ -2269,12 +2310,26 @@ class AssistantSession {
         }
         d.categoryDecided = true;
         d.proposal = null;
+      case PendingField.plan when d.role == 'reserve':
+        // Which reserve pays it, by its name («la del máster»).
+        final phrase = wordsOf(s.raw);
+        final named = data.reservedFunds.where((f) => _nameWords(f.name).where((w) => w.length >= 4).any((w) => _mentions(phrase, w))).toList();
+        if (named.length != 1) return false;
+        d.fundId = named.single.id;
       case PendingField.plan:
         final p = _namedPlan(s.raw, data);
         if (p == null) return false;
         d.planId = p.id;
       case PendingField.target:
-        return false; // chosen from the list shown
+        // «El de la universidad de 977,50»: what was said narrows the movement asked for (the flow goes on).
+        if (d.kind != IntentKind.describeExisting || (s.amountMinor == null && s.date == null)) return false;
+        d
+          ..findAmountMinor = s.amountMinor ?? d.findAmountMinor
+          ..amountMinor = null
+          ..findDate = s.date ?? d.findDate
+          ..date = null
+          ..targetId = null
+          ..hint = [d.hint, s.raw].whereType<String>().join(' ');
       case PendingField.toAccount:
         final named = namedAccounts(s.raw, data);
         if (named.length != 1) return false;
@@ -2761,6 +2816,9 @@ class AssistantSession {
   /// What an existing movement is, from words: the money of a loan, something paid with it, an instalment, or a
   /// category. Null when the sentence does not say.
   String? _roleOf(Signals s, bool? incoming) {
+    if (s.fromReserve) return 'reserve';
+    // «El de 12,15 es el Round up»: own money set aside by rounding payments, never new income.
+    if (_any(s.words, ['roundup', 'redondeo*']) || _phrase(s.plain, ['round up'])) return 'roundUp';
     if (s.ownTransfer) return 'ownTransfer';
     final loan = _any(s.words, ['prestamo*', 'credito', 'financiacion']);
     if (loan && (incoming == true || _any(s.words, ['recib*', 'ingres*', 'concedi*', 'dieron', 'dio', 'abono*', 'entrada*']))) return 'loanReceived';
@@ -2778,6 +2836,18 @@ class AssistantSession {
   Future<AssistantReply> _nextExisting(_Draft d, FinanceCalculator calc, DateTime now) async {
     final data = calc.data;
     if (d.role == 'ownTransfer') return _nextOwnTransfer(d, calc, now);
+    if (d.role == 'reserve') return _nextFromReserve(d, calc, now);
+    if (d.role == 'roundUp') {
+      // Own money moved: its other side, if it is among the person's accounts, makes it a transfer between them.
+      d.role = 'ownTransfer';
+      final reply = await _nextOwnTransfer(d, calc, now);
+      if (reply is AssistantMessage) {
+        return AssistantMessage('Un Round up es dinero tuyo apartado al redondear tus pagos: no lo cuento como un ingreso nuevo. '
+            'No encuentro en tus cuentas el cargo del que salió${(d.amountMinor ?? d.findAmountMinor) == null ? '' : ' (${money((d.amountMinor ?? d.findAmountMinor)!)})'}, '
+            'así que no he cambiado nada. Si lo ves en otra cuenta, dímelo («salió de …») o únelos en «Revisar y unir».');
+      }
+      return reply;
+    }
     // The movement on screen the interpreter named needs no amount; otherwise the amount said finds it.
     final amount = d.amountMinor ?? d.findAmountMinor;
     if (d.targetId == null && amount == null) return _ask(d, PendingField.amount, '¿De qué importe es el movimiento?');
@@ -3092,6 +3162,125 @@ class AssistantSession {
       ]),
       targetId: j.kept.id,
       undoOperation: rawKept == null || rawRemoved == null ? null : MergeTrace(at: now, kind: MatchKind.transfer, kept: rawKept, removed: rawRemoved).undo(now),
+    );
+  }
+
+  /// A saved expense paid with a reserve: the movement is found from what was said (its payee's words, amount, day;
+  /// the ones on screen first), the reserve is the one named, the one with money in the paying account, or the one
+  /// its last payment used, and the card shows the movement, the reserve and what changes. Only the reserve's money
+  /// that is in the paying account that day can pay it (moved there by real transfers): what is missing is said,
+  /// never invented. Nothing new is recorded and the bank balance does not change.
+  Future<AssistantReply> _nextFromReserve(_Draft d, FinanceCalculator calc, DateTime now) async {
+    final data = calc.data;
+    final amount = d.amountMinor ?? d.findAmountMinor;
+    final day = d.date ?? d.findDate;
+    final said = wordsOf(d.hint ?? '').toSet();
+    bool open(Transaction t) => t.type.countsAsExpense && t.sourceAccountId != null && (t.reservedAmountMinor ?? 0) < t.amountMinor;
+    Transaction? target = data.transactions.where((t) => t.id == d.targetId).firstOrNull;
+    if (target == null) {
+      final recent = [
+        for (final t in data.transactions)
+          if (open(t) &&
+              (amount == null || t.amountMinor == amount) &&
+              (day == null || _sameDay(t.date, day)) &&
+              t.date.isAfter(now.subtract(const Duration(days: 92))))
+            t
+      ];
+      // The payee named («la universidad») narrows them; the ones on screen come first.
+      final named = [for (final t in recent) if (payeeWords(t.descriptionText).any(said.contains)) t];
+      var found = named.isNotEmpty ? named : (amount != null || day != null ? recent : const <Transaction>[]);
+      final shown = {for (final t in _shownMovements) t.id};
+      final onScreen = found.where((t) => shown.contains(t.id)).toList();
+      if (onScreen.isNotEmpty) found = onScreen;
+      found.sort(MovementSelection.newestFirst);
+      if (found.isEmpty) {
+        _draft = null;
+        return AssistantMessage('No encuentro ese cargo entre tus movimientos de los últimos tres meses'
+            '${amount == null ? '' : ' (${money(amount)})'}. No he apuntado nada. Dime su importe o su fecha, o ábrelo en Movimientos.');
+      }
+      if (found.length > 1) {
+        return _ask(d, PendingField.target, '¿Cuál de estos cargos pago con la reserva?', [for (final t in found.take(6)) (_label(t, data), 'target:${t.id}')]);
+      }
+      target = found.single;
+      d.targetId = target.id;
+    }
+    final t = target;
+    final account = data.account(t.sourceAccountId)!;
+    // What each reserve has in the paying account that day, without this movement's own share.
+    final others = data.transactions.where((x) => x.id != t.id).toList();
+    int available(ReservedFund f) =>
+        f.accountId == null ? 0 : (reservedBalances(f.accountId!, f.amountMinor, fundEntries(f, others), through: t.date)?[account.id] ?? 0).clamp(0, 1 << 40);
+    final funds = data.reservedFunds.where((f) => f.accountId != null).toList();
+    if (funds.isEmpty) {
+      _draft = null;
+      return AssistantMessage('No tienes ninguna reserva. Créala en Cuentas y después dime qué cargo pagar con ella.');
+    }
+    final namedFund = funds.where((f) => _nameWords(f.name).where((w) => w.length >= 4).any((w) => said.any((x) => x == w || like(x, w)))).toList();
+    final pattern = commitmentFor(t, data)?.commitment.latest.reservedFundId;
+    final withMoney = [for (final f in funds) if (available(f) > 0) f];
+    ReservedFund? fund = funds.where((f) => f.id == d.fundId).firstOrNull ??
+        (namedFund.length == 1 ? namedFund.single : null) ??
+        (withMoney.length == 1 ? withMoney.single : null) ??
+        withMoney.where((f) => f.id == pattern).firstOrNull ??
+        (withMoney.isEmpty ? funds.where((f) => f.id == (t.reservedFundId ?? pattern)).firstOrNull : null);
+    if (fund == null && withMoney.length > 1) {
+      return _ask(d, PendingField.plan, '¿Con qué reserva lo pago? (lo que tiene cada una en ${account.name})', [
+        for (final f in withMoney) ('${f.name} · ${money(available(f))}', 'fund:${f.id}'),
+      ]);
+    }
+    String where(ReservedFund f) {
+      final balances = f.accountId == null ? null : reservedBalances(f.accountId!, f.amountMinor, fundEntries(f, others), through: t.date);
+      final parts = [
+        for (final e in (balances ?? const <String, int>{}).entries)
+          if (e.value > 0) '${money(e.value)} en ${data.account(e.key)?.name ?? ''}'
+      ];
+      return parts.isEmpty ? 'no le queda dinero' : 'tiene ${parts.join(' y ')}';
+    }
+
+    if (fund == null || available(fund) <= 0) {
+      _draft = null;
+      final f = fund ?? funds.first;
+      return AssistantMessage('«${shortConcept(t)}» (${money(t.amountMinor)}, ${_when(t.date, now)}) se pagó desde ${account.name}, y ahí ninguna reserva tiene dinero '
+          'ese día: «${f.name}» ${where(f)}. Para pagarlo con ella, el dinero tiene que haber llegado a ${account.name} con un traspaso tuyo; no invento ninguno. '
+          'No he cambiado nada${t.reservedFundId == null ? '' : ' (sigue cubierto con ${money(t.reservedAmountMinor ?? 0)} de «${data.reservedFunds.where((x) => x.id == t.reservedFundId).firstOrNull?.name ?? ''}»)'}.');
+    }
+    final has = available(fund);
+    final before = t.reservedFundId == fund.id ? (t.reservedAmountMinor ?? 0) : 0;
+    final cover = has < t.amountMinor ? has : t.amountMinor;
+    if (t.reservedFundId == fund.id && cover <= before) {
+      _draft = null;
+      return AssistantMessage('Ya está pagado con «${fund.name}» todo lo que esa reserva tiene en ${account.name} (${money(before)} de ${money(t.amountMinor)}). '
+          'El resto no puede salir de ella: «${fund.name}» ${where(fund)}. No he cambiado nada.');
+    }
+    final replaced = t.reservedFundId != null && t.reservedFundId != fund.id ? data.reservedFunds.where((x) => x.id == t.reservedFundId).firstOrNull : null;
+    final category = data.category(t.categoryId);
+    final stamp = referenceSeconds(now);
+    return d.preview = AssistantPreview(
+      id: d.previewId ??= newId(),
+      kind: PreviewKind.existing,
+      title: 'Pagar con la reserva · ${money(t.amountMinor)}',
+      lines: [
+        ('Movimiento', '${shortConcept(t)} · ${_label(t, data)}'),
+        ('Reserva', fund.name),
+        ('Cubre', '${money(cover)} de ${money(t.amountMinor)}'),
+        if (cover < t.amountMinor) ('Sin cubrir', money(t.amountMinor - cover)),
+      ],
+      effects: [
+        'Es el cargo que ya está apuntado: no se crea otro gasto y el saldo de ${account.name} no cambia.',
+        'Reserva «${fund.name}» en ${account.name}: ${money(has + before)} → ${money(has + before - cover)}.',
+        'Deja de contar como gasto del día a día${category == null ? '' : ' y en el presupuesto de ${category.name}'}: ${money(cover - before)}.',
+        if (replaced != null) 'Deja de pagarlo «${replaced.name}» (${money(t.reservedAmountMinor ?? 0)}).',
+        if (cover < t.amountMinor) 'Quedan ${money(t.amountMinor - cover)} sin cubrir: «${fund.name}» ${where(fund)}; solo cuenta lo que ya está en ${account.name}.',
+      ],
+      operation: Operation('patch', {
+        'id': t.id,
+        'fields': {'reservedFundID': fund.id, 'reservedAmountMinor': cover, 'updatedAt': stamp}
+      }),
+      targetId: t.id,
+      undoOperation: Operation('patch', {
+        'id': t.id,
+        'fields': {'reservedFundID': t.reservedFundId, 'reservedAmountMinor': t.reservedAmountMinor, 'updatedAt': stamp}
+      }),
     );
   }
 

@@ -984,7 +984,7 @@ class FinanceRepository extends ChangeNotifier {
     final store = AutoCategoryStore.instance;
     if (!store.loaded) return const [];
     final found = [
-      for (final a in autoCategories(data, automatic: store.entries.keys.toSet(), rejected: store.rejected))
+      for (final a in autoCategories(data, automatic: store.entries.keys.toSet(), rejected: store.rejected, disabledCommitments: learning?.commitmentsOff ?? const {}))
         if (only == null || only.contains(a.transactionId)) a
     ];
     if (found.isEmpty) return const [];
@@ -994,7 +994,12 @@ class FinanceRepository extends ChangeNotifier {
         for (final a in found)
           Operation('patch', {
             'id': a.transactionId,
-            'fields': {'categoryID': a.categoryId, 'updatedAt': referenceSeconds(now)}
+            'fields': {
+              if (a.categoryId != null) 'categoryID': a.categoryId,
+              if (a.fundId != null) 'reservedFundID': a.fundId,
+              if (a.fundId != null) 'reservedAmountMinor': a.reservedMinor,
+              'updatedAt': referenceSeconds(now),
+            }
           }),
       ]));
       await store.remember(found, now);
@@ -1004,11 +1009,18 @@ class FinanceRepository extends ChangeNotifier {
     }
   }
 
-  /// Takes back an automatic category: the movement is left without one and it is not assigned again.
+  /// Takes back an automatic category (and the reserve it put, if any): the movement is left as it came and it is not
+  /// assigned again.
   Future<void> rejectAutoCategory(Transaction t) async {
+    final entry = AutoCategoryStore.instance.current(t);
     await apply(Operation('patch', {
       'id': t.id,
-      'fields': {'categoryID': null, 'updatedAt': referenceSeconds(DateTime.now())}
+      'fields': {
+        if (entry == null || entry['categoryId'] != null) 'categoryID': null,
+        if (entry?['fundId'] != null) 'reservedFundID': null,
+        if (entry?['fundId'] != null) 'reservedAmountMinor': null,
+        'updatedAt': referenceSeconds(DateTime.now()),
+      }
     }));
     await AutoCategoryStore.instance.reject(t.id);
   }

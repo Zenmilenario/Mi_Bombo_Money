@@ -540,6 +540,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     String state(CategoryItem i) => switch (i.source) {
           'rule' => 'Puesta con tu regla',
           'history' => 'Puesta como la sueles poner',
+          'commitment' => 'Como tu último pago igual',
           'model' || 'brand' => 'Propuesta',
           'meaning' => 'Propuesta por lo que dice el concepto',
           'person' => 'Elegida por ti',

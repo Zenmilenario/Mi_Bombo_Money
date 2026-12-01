@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import 'bank_activity.dart';
+import 'commitments.dart' show commitmentFor, commitments;
 import 'banking.dart' show referenceSeconds;
 import 'edits.dart';
 import 'contributions.dart' show contributionPeriod;
@@ -412,7 +413,8 @@ List<CompanionNote> companionNotes(Finances data, DateTime now,
     List<({String bank, int days})> renewals = const [],
     int overBudget = 0,
     String budgetMonth = '',
-    Set<String> keptApart = const {}}) {
+    Set<String> keptApart = const {},
+    Set<String> disabledCommitments = const {}}) {
   final notes = <CompanionNote>[];
   // A bank permission about to expire: renewing it takes a minute, letting it expire stops the downloads.
   for (final (:bank, :days) in renewals) {
@@ -488,6 +490,34 @@ List<CompanionNote> companionNotes(Finances data, DateTime now,
         id: 'reservePay:$reservePayments',
         title: reservePayments == 1 ? '1 pago puede salir de una reserva' : '$reservePayments pagos pueden salir de una reserva',
         detail: 'Se parecen a pagos anteriores hechos con ella',
+        tab: 1));
+  }
+  // A new receipt of a commitment whose reserve does not have the money in the paying account: said, with what is
+  // missing (the money is never assumed to be there; a real transfer moves it).
+  final known = commitments(data);
+  for (final t in data.transactions) {
+    if (!t.type.countsAsExpense || t.date.isBefore(now.subtract(const Duration(days: 45)))) continue;
+    final partial = t.reservedFundId != null && (t.reservedAmountMinor ?? 0) < t.amountMinor;
+    if (t.reservedFundId != null && !partial) continue;
+    final m = commitmentFor(t, data, known: known, disabled: disabledCommitments);
+    if (m == null || !m.amountClose) continue;
+    final last = m.commitment.latest;
+    if (partial) {
+      // Covered only in part while the last one was covered whole.
+      if ((last.reservedAmountMinor ?? 0) < last.amountMinor || keptApart.contains('commitment:${t.id}')) continue;
+      notes.add(CompanionNote(
+          id: 'commitment:${t.id}',
+          title: 'Pago de ${money(t.amountMinor)} cubierto solo en parte',
+          detail: 'La reserva paga ${money(t.reservedAmountMinor ?? 0)}; la otra vez cubrió el pago entero',
+          tab: 1));
+      continue;
+    }
+    if (m.fund == null || m.reserveCovered || keptApart.contains('reserve:${t.id}:${m.fund!.id}')) continue;
+    notes.add(CompanionNote(
+        id: 'commitment:${t.id}',
+        title: 'Pago de ${money(t.amountMinor)} sin su reserva',
+        detail: 'La otra vez lo pagaste con «${m.fund!.name}». '
+            '${m.reserveAvailable > 0 ? 'Tiene ${money(m.reserveAvailable)} en esa cuenta; faltan ${money(m.reserveShort)}' : 'No tiene dinero en la cuenta que lo pagó'}',
         tab: 1));
   }
   final soon = now.add(const Duration(days: 3));

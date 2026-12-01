@@ -225,7 +225,7 @@ class _Detail extends StatelessWidget {
               ListTile(
                 dense: true,
                 leading: const Icon(Icons.auto_awesome_outlined, size: 20),
-                title: Text('Asignada automáticamente por ${auto['detail']}'),
+                title: Text('${auto['categoryId'] == null ? 'Reserva puesta' : 'Asignada'} automáticamente por ${auto['detail']}'),
                 subtitle: const Text('Si no es correcta, elige otra o quítala.'),
                 trailing: TextButton(onPressed: () => repository.rejectAutoCategory(t), child: const Text('Quitar')),
               ),

@@ -19,6 +19,7 @@ import 'budgets.dart';
 import 'card_payments.dart';
 import 'bank_refresh.dart';
 import 'chrome.dart';
+import 'commitments_screen.dart';
 import 'home.dart';
 import 'info.dart';
 import 'learning.dart' show AiMetricsScreen, ReviewProposalsScreen;
@@ -215,6 +216,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
         overBudget: over,
         budgetMonth: '${now.year}-${now.month}',
         keptApart: ReconcileStore.instance.keptApart,
+        disabledCommitments: repository.learning?.commitmentsOff ?? const {},
         renewals: [
           for (final connection in repository.bankConnections)
             if (permissionExpiresSoon(connection, now)) (bank: connection.bank, days: permissionDaysLeft(connection, now)!),
@@ -369,6 +371,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
             .then((_) {
           if (mounted) setState(() {});
         });
+      case 'commitment':
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => TransactionDetailScreen(repository: repository, transactionId: note.id.split(':')[1])));
       case 'stale' when note.id.split(':').length == 3:
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountDetailScreen(repository: repository, accountId: note.id.split(':')[2])));
       case 'budgets':
@@ -725,6 +729,7 @@ class _SettingsPage extends StatelessWidget {
       section('Tus datos', [
         route(Icons.upload_file, 'Importar movimientos CSV', 'Añade un extracto de tu banco', () => CsvImportScreen(repository: repository)),
         route(Icons.save_alt, 'Copia de seguridad', 'Guardar, exportar o restaurar', () => BackupScreen(repository: repository)),
+        route(Icons.event_repeat, 'Pagos que se repiten', 'Categoría y reserva que se ponen solas a un recibo igual', () => CommitmentsScreen(repository: repository)),
       ]),
       // Review and training tools of the developer, apart from everyday use. Guests never get tasks whose only purpose
       // is to label movements for the AI; their private learning keeps working as before, without asking anything.

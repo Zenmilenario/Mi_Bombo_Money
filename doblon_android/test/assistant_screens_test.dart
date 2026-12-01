@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'assistant_explained_test.dart' as explained;
 import 'forecast_profiles_test.dart' as profiles show Cloud;
 import 'own_transfers_test.dart' as own show phoneDocument;
+import 'commitments_test.dart' as commitment show document;
 
 final now = explained.now;
 
@@ -170,6 +171,28 @@ void main() {
       expect(count(), before - 1);
       expect(repo.finances!.transactions.where((t) => t.type == TransactionType.transfer && t.amountMinor == 15000), hasLength(1));
       expect(repo.finances!.accounts.map((a) => FinanceCalculator(repo.finances!).balance(a)).toList(), balance, reason: 'Each account keeps its −/+ 150 €');
+    });
+
+    testWidgets('${encrypted ? 'guest' : 'administrator'}: «el adeudo … sacarlo del dinero reservado» pays the saved receipt, never a new expense', (tester) async {
+      tester.view.physicalSize = const Size(390, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final repo = await repository(tester, encrypted, commitment.document(), 'reserve');
+      final count = repo.finances!.transactions.length;
+      final balance = FinanceCalculator(repo.finances!).balance(repo.finances!.account('domi')!);
+      await tester.pumpWidget(app(AssistantScreen(repository: repo, clock: () => DateTime(2026, 12, 1, 9)), Brightness.light, 1));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), 'El adeudo de la academia hay que sacarlo del dinero reservado');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await waitFor(tester, find.textContaining('Pagar con la reserva'));
+      expect(find.textContaining('¿De cuánto ha sido el gasto?'), findsNothing);
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Confirmar'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
+      await waitFor(tester, find.text('Guardado'));
+      final dic = repo.finances!.transactions.firstWhere((t) => t.id == 'dic');
+      expect((dic.reservedFundId, dic.reservedAmountMinor), ('estudios', 97750));
+      expect(repo.finances!.transactions.length, count, reason: 'No other expense');
+      expect(FinanceCalculator(repo.finances!).balance(repo.finances!.account('domi')!), balance);
     });
 
     testWidgets('${encrypted ? 'guest' : 'administrator'}: «Ver» on a planned charge opens that due date; opening writes nothing, recording once does',

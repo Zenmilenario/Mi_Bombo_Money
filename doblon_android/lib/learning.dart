@@ -689,7 +689,7 @@ String learningIdentity(
 
 String learningAccountKey(String accountId, String currency) => sha256Hex('$accountId|$currency');
 
-const _entrySections = ['categories', 'operations', 'terms', 'corrections', 'automatic'];
+const _entrySections = ['categories', 'operations', 'terms', 'corrections', 'automatic', 'commitments'];
 
 int _at(Object? entry) => entry is Map ? ((entry['at'] as num?)?.toInt() ?? 0) : 0;
 Map<String, dynamic> _section(Map<String, dynamic> doc, String key) => doc[key] is Map ? Map<String, dynamic>.from(doc[key] as Map) : {};
@@ -772,6 +772,18 @@ class Learning {
   final Map<String, _HumanCorrection> _priorCorrections = {};
   final Map<String, int> _reviewed = {};
   final Map<String, _Automatic> _automatic = {};
+
+  /// Commitments (`commitments.dart`) the person turned off: their pattern is not applied to new movements.
+  final Map<String, bool> _commitments = {};
+  Set<String> get commitmentsOff => {for (final e in _commitments.entries) if (!e.value) e.key};
+
+  /// Turns a commitment's pattern on or off, on every device.
+  Future<void> setCommitment(String key, {required bool enabled}) async {
+    _commitments[key] = enabled;
+    _touch('commitments', key);
+    await _save(invalidate: false);
+  }
+
   bool automationEnabled = true;
   DateTime? enabledAt;
 
@@ -820,6 +832,7 @@ class Learning {
     _priorCorrections.clear();
     _reviewed.clear();
     _automatic.clear();
+    _commitments.clear();
     for (final s in _entrySections) {
       _changedAt[s]!.clear();
       _foreign[s]!.clear();
@@ -864,6 +877,10 @@ class Learning {
     each('automatic', (key, e) {
       if (e['after'] is Map) _automatic[key] = _Automatic.fromJson(e);
     });
+    each('commitments', (key, e) {
+      if (e['enabled'] is! bool) throw const FormatException('enabled');
+      _commitments[key] = e['enabled'] as bool;
+    });
     obj(j['reviewed']).forEach((key, value) {
       if (value is num) _reviewed[key] = value.toInt();
     });
@@ -905,6 +922,7 @@ class Learning {
             'prior': _priorCorrections[k]?.toJson(),
           }),
       'automatic': section('automatic', (k) => _automatic[k]?.toJson() ?? <String, dynamic>{}),
+      'commitments': section('commitments', (k) => {'enabled': _commitments[k] ?? true}),
       'reviewed': {..._reviewed},
       if (metrics.isNotEmpty) 'metrics': {...metrics},
     };
