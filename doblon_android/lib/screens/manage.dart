@@ -609,10 +609,13 @@ Future<int> postDue(FinanceRepository repository) async {
 /// record it, reconcile it with a movement already there, skip it, or edit the whole rule. Opening it changes
 /// nothing; a rule deleted, or a due date already dealt with, is said.
 class RecurringDueScreen extends StatelessWidget {
-  const RecurringDueScreen({super.key, required this.repository, required this.ruleId, required this.due, this.openMovement});
+  const RecurringDueScreen({super.key, required this.repository, required this.ruleId, required this.due, this.openMovement, this.clock});
   final FinanceRepository repository;
   final String ruleId;
   final DateTime due;
+
+  /// For tests: the moment taken as «now» (a due date before it is overdue).
+  final DateTime Function()? clock;
 
   /// Opens a movement's detail (the app's own screen, passed in so this file does not depend on it).
   final void Function(BuildContext context, String transactionId)? openMovement;
@@ -648,7 +651,7 @@ class RecurringDueScreen extends StatelessWidget {
               ? 'Ya registrado'
               : !state.pending
                   ? (rule.isActive ? 'Ya no está pendiente: se omitió o pasó al siguiente' : 'Inactivo: no se va a registrar')
-                  : (due.isBefore(DateTime.now()) ? 'Vencido, sin registrar' : 'Pendiente');
+                  : (due.isBefore((clock ?? DateTime.now)()) ? 'Vencido, sin registrar' : 'Pendiente');
           Widget row(String label, String value) => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

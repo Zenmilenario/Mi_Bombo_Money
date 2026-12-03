@@ -26,6 +26,27 @@ DateTime? _parseDay(Object? raw) {
 
 String shortDay(DateTime day) => '${day.day}/${day.month}';
 
+/// Days of the month as a circle: the 30th and the 1st are two days apart. A salary paid on the last working day
+/// moves across the turn of the month (30/10, 30/11, but 1/9 and 2/10), and it is still the same day of payment.
+int monthDayGap(int a, int b) {
+  final d = (a - b).abs();
+  return math.min(d, 31 - d);
+}
+
+/// The usual day of [days] on that circle: the one closest to all the others (the latest on a tie), and the widest
+/// gap between any two of them.
+(int day, int spread) usualMonthDay(List<int> days) {
+  var best = days.last, bestSum = 1 << 30, spread = 0;
+  for (final a in days) {
+    final sum = days.fold(0, (s, b) => s + monthDayGap(a, b));
+    if (sum <= bestSum) (best, bestSum) = (a, sum);
+    for (final b in days) {
+      spread = math.max(spread, monthDayGap(a, b));
+    }
+  }
+  return (best, spread);
+}
+
 /// The words that name a repeated movement, without what changes every month: numbers, month names and filler
 /// words of bank concepts («NOMINA JULIO EMPRESA» and «NOMINA AGOSTO EMPRESA» are the same income).
 String patternWords(String description) {
@@ -667,8 +688,8 @@ ForecastPlan buildForecast(FinanceCalculator calc, DateTime now, ForecastSetting
         final amounts = items.map((t) => t.amountMinor).toList()..sort();
         final typical = amounts[amounts.length ~/ 2];
         if (amounts.any((a) => (a - typical).abs() > math.max(100, (typical * 0.2).round()))) return false;
-        final daysOfMonth = items.map((t) => t.date.toLocal().day).toList()..sort();
-        return daysOfMonth.last - daysOfMonth.first <= 8;
+        // On the circle of the month: a salary of the 30th that some months arrives on the 1st or 2nd is regular.
+        return usualMonthDay([for (final t in items.reversed) t.date.toLocal().day]).$2 <= 8;
       }
 
       if (!regular()) {
@@ -678,8 +699,10 @@ ForecastPlan buildForecast(FinanceCalculator calc, DateTime now, ForecastSetting
       }
       final amounts = items.map((t) => t.amountMinor).toList()..sort();
       final typical = amounts[amounts.length ~/ 2];
-      final daysOfMonth = items.map((t) => t.date.toLocal().day).toList()..sort();
-      final dayOfMonth = daysOfMonth[daysOfMonth.length ~/ 2];
+      final dayOfMonth = usualMonthDay([for (final t in items.reversed) t.date.toLocal().day]).$1;
+      // Around the turn of the month a payment may land in the month before or after: it counts by how close it is,
+      // not by the calendar month (the one paid on 1/12 is November's, not December's).
+      final aroundTurn = items.any((t) => t.date.toLocal().day >= 25) && items.any((t) => t.date.toLocal().day <= 6);
       repeated.addAll(items.map((t) => t.id));
       final latest = items.first;
       final source = 'pat:$group';
@@ -697,7 +720,8 @@ ForecastPlan buildForecast(FinanceCalculator calc, DateTime now, ForecastSetting
         final year = today.year + (today.month - 1 + offset) ~/ 12, month = (today.month - 1 + offset) % 12 + 1;
         final day = DateTime.utc(year, month, math.min(dayOfMonth, _daysInMonth(year, month)));
         if (day.isAfter(end)) break;
-        final arrived = [...items, ...?recordedLater[group]].any((t) => monthKey(t.date) == year * 12 + month - 1 || _between(day, forecastDay(t.date)).abs() <= 6);
+        final arrived = [...items, ...?recordedLater[group]]
+            .any((t) => (!aroundTurn && monthKey(t.date) == year * 12 + month - 1) || _between(day, forecastDay(t.date)).abs() <= (aroundTurn ? 10 : 6));
         if (arrived) continue;
         final late = _between(day, today);
         if (late > grace) {

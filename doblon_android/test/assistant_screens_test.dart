@@ -212,7 +212,7 @@ void main() {
       final parts = note.id.split(':');
       final due = DateTime.fromMillisecondsSinceEpoch(int.parse(parts[2]));
       final count = repo.finances!.transactions.length;
-      await tester.pumpWidget(app(RecurringDueScreen(repository: repo, ruleId: parts[1], due: due), Brightness.dark, 1.3));
+      await tester.pumpWidget(app(RecurringDueScreen(repository: repo, ruleId: parts[1], due: due, clock: () => now), Brightness.dark, 1.3));
       await settle(tester, 5);
       expect(tester.takeException(), isNull);
       for (final text in ['Aportación a cuenta de valores', 'Transferencia', 'Pendiente', 'Cuenta diaria', 'Cartera ficticia', money(15000)]) {
